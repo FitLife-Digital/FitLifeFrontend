@@ -1,0 +1,118 @@
+@page "/login"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Components.Authorization
+@using FitLifeFrontend.Auth
+@using FitLifeFrontend.Clients
+@using FitLifeFrontend.Models
+@inject IAuthClient AuthClient
+@inject FitLifeAuthStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<PageTitle>Log ind – FitLife Digital</PageTitle>
+
+<div class="container mt-5" style="max-width: 440px;">
+    <div class="card shadow-sm">
+        <div class="card-body p-4">
+            <h1 class="h4 mb-1">Log ind på FitLife</h1>
+            <p class="text-muted small mb-4">Brug din FitLife-konto til at se hold og booke plads.</p>
+
+            <AuthorizeView>
+                <Authorized Context="auth">
+                    <div class="alert alert-success">
+                        Du er allerede logget ind som <strong>@auth.User.Identity?.Name</strong>.
+                    </div>
+                    <div class="d-flex gap-2">
+                        <a href="/" class="btn btn-primary">Gå til forsiden</a>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="LogoutAsync">
+                            Log ud
+                        </button>
+                    </div>
+                </Authorized>
+                <NotAuthorized>
+                    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+                    {
+                        <div class="alert alert-danger" role="alert">
+                            @_errorMessage
+                        </div>
+                    }
+
+                    <EditForm Model="_model" OnValidSubmit="HandleLoginAsync" FormName="login-form">
+                        <DataAnnotationsValidator />
+
+                        <div class="mb-3">
+                            <label for="email" class="form-label">E-mail</label>
+                            <InputText id="email"
+                                       class="form-control"
+                                       @bind-Value="_model.Email"
+                                       placeholder="navn@fitlife.dk"
+                                       autocomplete="email" />
+                            <ValidationMessage For="() => _model.Email" class="text-danger small" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="password" class="form-label">Adgangskode</label>
+                            <InputText id="password"
+                                       type="password"
+                                       class="form-control"
+                                       @bind-Value="_model.Password"
+                                       autocomplete="current-password" />
+                            <ValidationMessage For="() => _model.Password" class="text-danger small" />
+                        </div>
+
+                        <button type="submit" class="btn btn-primary w-100" disabled="@_isSubmitting">
+                            @(_isSubmitting ? "Logger ind..." : "Log ind")
+                        </button>
+                    </EditForm>
+                </NotAuthorized>
+            </AuthorizeView>
+        </div>
+    </div>
+</div>
+
+@code {
+    private readonly LoginFormModel _model = new();
+    private string? _errorMessage;
+    private bool _isSubmitting;
+
+    private async Task HandleLoginAsync()
+    {
+        _errorMessage = null;
+        _isSubmitting = true;
+
+        try
+        {
+            var tokenResponse = await AuthClient.LoginAsync(
+                new LoginRequest(_model.Email.Trim(), _model.Password));
+
+            await AuthStateProvider.MarkUserAsAuthenticatedAsync(tokenResponse);
+            Navigation.NavigateTo("/");
+        }
+        catch (ApiException ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _errorMessage = "Kunne ikke oprette forbindelse til AuthService. Tjek at Docker-containerne kører og CORS er slået til.";
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    private async Task LogoutAsync()
+    {
+        await AuthStateProvider.MarkUserAsLoggedOutAsync();
+    }
+
+    private sealed class LoginFormModel
+    {
+        [Required(ErrorMessage = "Indtast din e-mail.")]
+        [EmailAddress(ErrorMessage = "Indtast en gyldig e-mailadresse.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Indtast din adgangskode.")]
+        public string Password { get; set; } = string.Empty;
+    }
+}

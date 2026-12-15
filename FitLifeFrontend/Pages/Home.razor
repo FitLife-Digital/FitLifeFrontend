@@ -1,7 +1,366 @@
 ﻿@page "/"
+@using Microsoft.AspNetCore.Components.Authorization
+@using FitLifeFrontend.Auth
+@using FitLifeFrontend.Clients
+@using FitLifeFrontend.Components
+@using FitLifeFrontend.Models
+@inject IClassClient ClassClient
+@inject IBookingClient BookingClient
+@inject FitLifeAuthStateProvider AuthStateProvider
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Holdplan - FitLife Digital</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h1 class="h3 mb-1">Holdplan</h1>
+            <p class="text-muted mb-0">Se ledige pladser i realtid på tværs af alle FitLife-centre.</p>
+        </div>
+        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="LoadScheduleAsync" disabled="@_isLoading">
+            @(_isLoading ? "Opdaterer..." : "Opdater holdplan")
+        </button>
+    </div>
 
-Welcome to your new app.
+    <MembershipBanner OnMembershipEvaluated="HandleMembershipEvaluated" />
+
+    @if (!string.IsNullOrWhiteSpace(_feedbackMessage))
+    {
+        <div class="alert @(_feedbackIsError ? "alert-danger" : "alert-success") alert-dismissible fade show" role="alert">
+            @_feedbackMessage
+            <button type="button" class="btn-close" aria-label="Luk" @onclick="() => _feedbackMessage = null"></button>
+        </div>
+    }
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-5">
+                    <label for="centerFilter" class="form-label">Center</label>
+                    <select id="centerFilter" class="form-select" @bind="_selectedCenter">
+                        <option value="">Alle centre (@_classes.Count hold)</option>
+                        @foreach (var center in AvailableCenters)
+                        {
+                            <option value="@center">@center</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <div class="form-check mb-2">
+                        <input id="onlyUpcoming" class="form-check-input" type="checkbox" @bind="_onlyUpcoming" />
+                        <label class="form-check-label" for="onlyUpcoming">
+                            Vis kun kommende hold
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (_isLoading)
+    {
+        <div class="d-flex align-items-center gap-2 text-muted my-4">
+            <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+            <span>Indlæser hold og ledige pladser...</span>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(_loadError))
+    {
+        <div class="alert alert-danger" role="alert">
+            @_loadError
+        </div>
+    }
+    else if (FilteredClasses.Count == 0)
+    {
+        <div class="alert alert-light border">
+            Ingen hold matcher dit filter lige nu. Prøv at vælge <strong>Alle centre</strong> eller slå filteret for kommende hold fra.
+        </div>
+    }
+    else
+    {
+        <div class="row g-3">
+            @foreach (var item in FilteredClasses)
+            {
+                var availability = _availabilityByClassId.GetValueOrDefault(item.Id);
+                var existingBooking = _activeBookingsByClassId.GetValueOrDefault(item.Id);
+                var availableSpots = availability?.AvailableSpots ?? item.Capacity;
+                var isFull = availableSpots <= 0;
+                var isBusy = _busyClassIds.Contains(item.Id);
+
+                <div class="col-md-6 col-xl-4">
+                    <div class="card h-100 shadow-sm">
+                        <div class="card-body d-flex flex-column">
+                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                <div>
+                                    <span class="badge bg-light text-dark border mb-1">@item.Center</span>
+                                    <h2 class="h5 card-title mb-0">@item.Name</h2>
+                                </div>
+                                <span class="badge @GetSpotsBadgeClass(availableSpots, item.Capacity)">
+                                    @(isFull ? "Udsolgt" : $"{availableSpots} / {item.Capacity} ledige")
+                                </span>
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(item.Description))
+                            {
+                                <p class="card-text text-muted small mb-3">@item.Description</p>
+                            }
+
+                            <ul class="list-unstyled small mb-4 mt-auto">
+                                <li class="mb-1">
+                                    <strong>Tid:</strong>
+                                    @item.TimeSlot.Start.ToLocalTime().ToString("ddd dd. MMM kl. HH:mm")
+                                    - @item.TimeSlot.End.ToLocalTime().ToString("HH:mm")
+                                </li>
+                                @if (!string.IsNullOrWhiteSpace(item.Room))
+                                {
+                                    <li class="mb-1"><strong>Sal:</strong> @item.Room</li>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(item.TrainerName))
+                                {
+                                    <li class="mb-1"><strong>Træner:</strong> @item.TrainerName</li>
+                                }
+                            </ul>
+
+                            <div class="d-flex justify-content-between align-items-center pt-2 border-top">
+                                @if (item.HasStarted)
+                                {
+                                    <span class="badge bg-secondary">Holdet er startet</span>
+                                }
+                                else if (existingBooking is not null)
+                                {
+                                    <span class="badge bg-primary">Booket</span>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-danger"
+                                            disabled="@isBusy"
+                                            @onclick="() => CancelBookingAsync(existingBooking)">
+                                        @(isBusy ? "Afmelder..." : "Afmeld")
+                                    </button>
+                                }
+                                else
+                                {
+                                    <span class="small text-muted">
+                                        @if (!_isAuthenticated)
+                                        {
+                                            <span>Log ind for at booke</span>
+                                        }
+                                        else if (!_hasActiveMembership)
+                                        {
+                                            <span>Kræver aktivt medlemskab</span>
+                                        }
+                                    </span>
+
+                                    <button type="button"
+                                            class="btn btn-sm btn-primary"
+                                            disabled="@(!CanBook(item, isFull, isBusy))"
+                                            @onclick="() => BookClassAsync(item)">
+                                        @(isBusy ? "Booker..." : "Book plads")
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly string[] DefaultCenters =
+    [
+        "Aarhus C",
+        "Viby J",
+        "Aalborg",
+        "Odense",
+        "København K",
+        "Silkeborg"
+    ];
+
+    private List<FitnessClass> _classes = [];
+    private Dictionary<string, Availability> _availabilityByClassId = [];
+    private Dictionary<string, Booking> _activeBookingsByClassId = [];
+    private readonly HashSet<string> _busyClassIds = [];
+
+    private string _selectedCenter = string.Empty;
+    private bool _onlyUpcoming = true;
+    private bool _isLoading;
+    private string? _loadError;
+    private string? _feedbackMessage;
+    private bool _feedbackIsError;
+
+    private bool _isAuthenticated;
+    private bool _hasActiveMembership;
+
+    private IReadOnlyList<string> AvailableCenters =>
+        _classes.Select(c => c.Center)
+            .Concat(DefaultCenters)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(c => c)
+            .ToList();
+
+    private IReadOnlyList<FitnessClass> FilteredClasses =>
+        _classes
+            .Where(c => string.IsNullOrWhiteSpace(_selectedCenter)
+                        || string.Equals(c.Center, _selectedCenter, StringComparison.OrdinalIgnoreCase))
+            .Where(c => !_onlyUpcoming || !c.HasStarted)
+            .OrderBy(c => c.TimeSlot.Start)
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        _isAuthenticated = authState.User.Identity?.IsAuthenticated == true;
+        await LoadScheduleAsync();
+    }
+
+    private Task HandleMembershipEvaluated(bool isActive)
+    {
+        _hasActiveMembership = isActive;
+        return Task.CompletedTask;
+    }
+
+    private async Task LoadScheduleAsync()
+    {
+        _isLoading = true;
+        _loadError = null;
+
+        try
+        {
+            var classes = await ClassClient.GetClassesAsync();
+            _classes = classes.ToList();
+
+            var availabilityTasks = _classes.Select(async c =>
+            {
+                try
+                {
+                    var availability = await BookingClient.GetAvailabilityAsync(c.Id);
+                    return (c.Id, Availability: (Availability?)availability);
+                }
+                catch
+                {
+                    return (c.Id, Availability: (Availability?)null);
+                }
+            });
+
+            var availabilityResults = await Task.WhenAll(availabilityTasks);
+            _availabilityByClassId = availabilityResults
+                .Where(x => x.Availability is not null)
+                .ToDictionary(x => x.Id, x => x.Availability!);
+
+            if (_isAuthenticated && !string.IsNullOrWhiteSpace(AuthStateProvider.CurrentUser?.MemberId))
+            {
+                var myBookings = await BookingClient.GetMyBookingsAsync(BookingStatus.Active);
+                _activeBookingsByClassId = myBookings
+                    .GroupBy(b => b.ClassId)
+                    .ToDictionary(g => g.Key, g => g.First());
+            }
+            else
+            {
+                _activeBookingsByClassId = [];
+            }
+        }
+        catch (ApiException ex)
+        {
+            _loadError = $"Kunne ikke hente holdplanen: {ex.Message}";
+        }
+        catch (HttpRequestException)
+        {
+            _loadError = "Kunne ikke oprette forbindelse til ClassService eller BookingService. Tjek at containerne kører og CORS er aktiveret.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private bool CanBook(FitnessClass item, bool isFull, bool isBusy) =>
+        _isAuthenticated && _hasActiveMembership && !item.HasStarted && !isFull && !isBusy;
+
+    private async Task BookClassAsync(FitnessClass item)
+    {
+        _feedbackMessage = null;
+        _busyClassIds.Add(item.Id);
+
+        try
+        {
+            var booking = await BookingClient.CreateBookingAsync(item.Id);
+            _activeBookingsByClassId[item.Id] = booking;
+            await RefreshAvailabilityAsync(item.Id);
+
+            _feedbackIsError = false;
+            _feedbackMessage = $"Du er nu booket på {item.Name} ({item.Center}).";
+        }
+        catch (ApiException ex)
+        {
+            _feedbackIsError = true;
+            _feedbackMessage = ex.ErrorCode switch
+            {
+                "CLASS_FULL" => "Holdet er desværre lige blevet fyldt.",
+                "ALREADY_BOOKED" => "Du er allerede booket på dette hold.",
+                "MEMBERSHIP_INACTIVE" => "Dit medlemskab skal være aktivt for at booke.",
+                "CLASS_ALREADY_STARTED" => "Holdet er allerede startet og kan ikke bookes.",
+                _ => ex.Message
+            };
+            await RefreshAvailabilityAsync(item.Id);
+        }
+        catch (HttpRequestException)
+        {
+            _feedbackIsError = true;
+            _feedbackMessage = "Netværksfejl ved oprettelse af booking mod BookingService.";
+        }
+        finally
+        {
+            _busyClassIds.Remove(item.Id);
+        }
+    }
+
+    private async Task CancelBookingAsync(Booking booking)
+    {
+        _feedbackMessage = null;
+        _busyClassIds.Add(booking.ClassId);
+
+        try
+        {
+            await BookingClient.CancelBookingAsync(booking.Id);
+            _activeBookingsByClassId.Remove(booking.ClassId);
+            await RefreshAvailabilityAsync(booking.ClassId);
+
+            _feedbackIsError = false;
+            _feedbackMessage = "Din booking er afmeldt, og pladsen er frigivet.";
+        }
+        catch (ApiException ex)
+        {
+            _feedbackIsError = true;
+            _feedbackMessage = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _feedbackIsError = true;
+            _feedbackMessage = "Netværksfejl ved afmelding mod BookingService.";
+        }
+        finally
+        {
+            _busyClassIds.Remove(booking.ClassId);
+        }
+    }
+
+    private async Task RefreshAvailabilityAsync(string classId)
+    {
+        try
+        {
+            var updated = await BookingClient.GetAvailabilityAsync(classId);
+            _availabilityByClassId[classId] = updated;
+        }
+        catch
+        {
+            // Ignorer hvis opdatering af enkelt hold fejler
+        }
+    }
+
+    private static string GetSpotsBadgeClass(int availableSpots, int capacity)
+    {
+        if (availableSpots <= 0) return "bg-danger";
+        if (capacity > 0 && (double)availableSpots / capacity <= 0.25) return "bg-warning text-dark";
+        return "bg-success";
+    }
+}

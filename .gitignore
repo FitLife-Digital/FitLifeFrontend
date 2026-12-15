@@ -10,6 +10,10 @@
 *.userosscache
 *.sln.docstates
 *.env
+# JetBrains Rider / IntelliJ
+.idea/
+*.sln.iml
+
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
@@ -425,4 +429,4 @@ FodyWeavers.xsd
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
 FitLifeFrontend/repomix-output.xml
-/.idea
+.idea/

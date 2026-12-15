@@ -1,12 +1,33 @@
 ﻿@inherits LayoutComponentBase
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using FitLifeFrontend.Auth
+@inject FitLifeAuthStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
 <div class="page">
     <div class="sidebar">
         <NavMenu />
     </div>
 
     <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+        <div class="top-row px-4 d-flex justify-content-end align-items-center gap-3">
+            <AuthorizeView>
+                <Authorized Context="auth">
+                    <span class="small text-muted">
+                        @auth.User.Identity?.Name
+                        <span class="badge bg-secondary ms-1">
+                            @auth.User.FindFirst(ClaimTypes.Role)?.Value
+                        </span>
+                    </span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LogoutAsync">
+                        Log ud
+                    </button>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="/login" class="btn btn-sm btn-primary">Log ind</a>
+                </NotAuthorized>
+            </AuthorizeView>
         </div>
 
         <article class="content px-4">
@@ -14,3 +35,11 @@
         </article>
     </main>
 </div>
+
+@code {
+    private async Task LogoutAsync()
+    {
+        await AuthStateProvider.MarkUserAsLoggedOutAsync();
+        Navigation.NavigateTo("/login");
+    }
+}

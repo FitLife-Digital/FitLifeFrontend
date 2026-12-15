@@ -8,7 +8,7 @@
 @inject FitLifeAuthStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 
-<PageTitle>Log ind – FitLife Digital</PageTitle>
+<PageTitle>Log ind - FitLife Digital</PageTitle>
 
 <div class="container mt-5" style="max-width: 440px;">
     <div class="card shadow-sm">
@@ -28,7 +28,7 @@
                         </button>
                     </div>
                 </Authorized>
-                <NotAuthorized>
+                <NotAuthorized Context="unauthenticated">
                     @if (!string.IsNullOrWhiteSpace(_errorMessage))
                     {
                         <div class="alert alert-danger" role="alert">
@@ -36,7 +36,7 @@
                         </div>
                     }
 
-                    <EditForm Model="_model" OnValidSubmit="HandleLoginAsync" FormName="login-form">
+                    <EditForm Model="_model" OnValidSubmit="HandleLoginAsync" FormName="login-form" Context="editContext">
                         <DataAnnotationsValidator />
 
                         <div class="mb-3">

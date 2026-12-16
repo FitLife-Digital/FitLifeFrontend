@@ -41,7 +41,7 @@
                 </div>
             }
 
-            <div class="row g-4">
+            <div class="row g-4 mb-4">
                 <!-- KORT 1: OPRET HOLD -->
                 <div class="col-lg-6">
                     <div class="card shadow-sm h-100">
@@ -84,11 +84,11 @@
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Starttidspunkt</label>
+                                    <label class="form-label">Starttidspunkt (dansk tid)</label>
                                     <input type="datetime-local" class="form-control" @bind="classStartLocal" />
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Sluttidspunkt</label>
+                                    <label class="form-label">Sluttidspunkt (dansk tid)</label>
                                     <input type="datetime-local" class="form-control" @bind="classEndLocal" />
                                 </div>
                             </div>
@@ -172,6 +172,59 @@
                     </div>
                 </div>
             </div>
+
+            <!-- KORT 3: EKSISTERENDE HOLD (SLET TESTHOLD) -->
+            <div class="card shadow-sm">
+                <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">3. Eksisterende hold i ClassService (fjern testhold)</h5>
+                    <button class="btn btn-sm btn-light" @onclick="LoadClassesAsync" disabled="@isBusy">Opdatér liste</button>
+                </div>
+                <div class="card-body">
+                    @if (!string.IsNullOrWhiteSpace(deleteStatus))
+                    {
+                        <div class="alert @(deleteIsError ? "alert-danger" : "alert-success") py-2">
+                            @deleteStatus
+                        </div>
+                    }
+
+                    @if (existingClasses.Count == 0)
+                    {
+                        <p class="text-muted mb-0">Ingen hold fundet i databasen.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Hold</th>
+                                        <th>Center</th>
+                                        <th>Træner</th>
+                                        <th>Starttid</th>
+                                        <th class="text-end">Handling</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in existingClasses)
+                                    {
+                                        <tr>
+                                            <td><strong>@item.Name</strong></td>
+                                            <td>@item.Center</td>
+                                            <td>@item.TrainerName</td>
+                                            <td>@item.TimeSlot?.Start.ToLocalTime().ToString("dd-MM-yyyy HH:mm")</td>
+                                            <td class="text-end">
+                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteClassAsync(item.Id, item.Name)" disabled="@isBusy">
+                                                    Slet
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
         }
     </Authorized>
     <NotAuthorized>
@@ -212,6 +265,14 @@
     private bool classIsError;
     private string? memberStatus;
     private bool memberIsError;
+    private string? deleteStatus;
+    private bool deleteIsError;
+    private List<AdminClassDto> existingClasses = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadClassesAsync();
+    }
 
     private static bool IsAdmin(ClaimsPrincipal user) =>
         user.IsInRole("Admin") ||
@@ -219,6 +280,55 @@
 
     private string GetEndpoint(string key) =>
         (Config[$"ServiceEndpoints:{key}"] ?? "http://localhost:8080").TrimEnd('/');
+
+    private async Task LoadClassesAsync()
+    {
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AdminApi");
+            var result = await client.GetFromJsonAsync<List<AdminClassDto>>($"{GetEndpoint("ClassService")}/api/classes");
+            if (result != null)
+            {
+                existingClasses = result;
+            }
+        }
+        catch
+        {
+            // Ignorér hvis bruger ikke er logget ind endnu
+        }
+    }
+
+    private async Task DeleteClassAsync(string id, string name)
+    {
+        isBusy = true;
+        deleteStatus = null;
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AdminApi");
+            var response = await client.DeleteAsync($"{GetEndpoint("ClassService")}/api/classes/{id}");
+            if (response.IsSuccessStatusCode)
+            {
+                deleteIsError = false;
+                deleteStatus = $"Holdet '{name}' blev slettet.";
+                await LoadClassesAsync();
+            }
+            else
+            {
+                var err = await response.Content.ReadAsStringAsync();
+                deleteIsError = true;
+                deleteStatus = $"Kunne ikke slette hold ({(int)response.StatusCode}): {err}";
+            }
+        }
+        catch (Exception ex)
+        {
+            deleteIsError = true;
+            deleteStatus = $"Netværksfejl: {ex.Message}";
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
 
     private async Task SeedStandardTestData()
     {
@@ -276,8 +386,8 @@
         try
         {
             var client = HttpClientFactory.CreateClient("AdminApi");
-            var startUtc = DateTime.SpecifyKind(classStartLocal, DateTimeKind.Local).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
-            var endUtc = DateTime.SpecifyKind(classEndLocal, DateTimeKind.Local).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+            var startOffset = new DateTimeOffset(DateTime.SpecifyKind(classStartLocal, DateTimeKind.Local));
+            var endOffset = new DateTimeOffset(DateTime.SpecifyKind(classEndLocal, DateTimeKind.Local));
 
             var payload = new
             {
@@ -286,7 +396,7 @@
                 center = classCenter,
                 room = classRoom,
                 trainerName = trainerName,
-                timeSlot = new { start = startUtc, end = endUtc },
+                timeSlot = new { start = startOffset, end = endOffset },
                 capacity = capacity
             };
 
@@ -295,6 +405,7 @@
             {
                 classIsError = false;
                 classStatus = $"Holdet '{className}' ({classCenter}) blev oprettet!";
+                await LoadClassesAsync();
                 return true;
             }
 
@@ -392,5 +503,20 @@
     private sealed class MemberCreatedDto
     {
         public string Id { get; set; } = string.Empty;
+    }
+
+    private sealed class AdminClassDto
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Center { get; set; } = string.Empty;
+        public string TrainerName { get; set; } = string.Empty;
+        public AdminTimeSlotDto? TimeSlot { get; set; }
+    }
+
+    private sealed class AdminTimeSlotDto
+    {
+        public DateTimeOffset Start { get; set; }
+        public DateTimeOffset End { get; set; }
     }
 }

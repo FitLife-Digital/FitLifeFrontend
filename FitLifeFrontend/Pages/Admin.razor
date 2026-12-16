@@ -523,8 +523,25 @@
                                         </div>
                                         <div class="row g-2 mb-3">
                                             <div class="col-md-8">
-                                                <label class="form-label">Træner</label>
-                                                <input class="form-control" placeholder="F.eks. Mette" @bind="_createClassForm.TrainerName" />
+                                                <label for="classTrainerSelect" class="form-label">Træner</label>
+                                                <select id="classTrainerSelect" class="form-select" @bind="_createClassForm.TrainerName">
+                                                    <option value="">Ingen træner valgt</option>
+                                                    @foreach (var trainer in Trainers)
+                                                    {
+                                                        <option value="@trainer.Email">@trainer.Email</option>
+                                                    }
+                                                </select>
+                                                @if (Trainers.Count == 0)
+                                                {
+                                                    <div class="form-text text-warning">
+                                                        Ingen trænere oprettet endnu.
+                                                        <button type="button"
+                                                                class="btn btn-link btn-sm p-0 align-baseline"
+                                                                @onclick="GoToCreateTrainer">
+                                                            Opret en træner først
+                                                        </button>
+                                                    </div>
+                                                }
                                             </div>
                                             <div class="col-md-4">
                                                 <label class="form-label">Kapacitet *</label>
@@ -664,6 +681,12 @@
     private string? _feedbackMessage;
     private bool _feedbackIsError;
 
+    private IReadOnlyList<User> Trainers =>
+        _users
+            .Where(u => u.Role == Role.Trainer)
+            .OrderBy(u => u.Email)
+            .ToList();
+
     private IReadOnlyList<Member> FilteredMembers =>
         _members
             .Where(m => string.IsNullOrWhiteSpace(_memberStatusFilter)
@@ -724,6 +747,12 @@
         {
             _isLoading = false;
         }
+    }
+
+    private void GoToCreateTrainer()
+    {
+        _createUserForm = new CreateUserFormModel { Role = Role.Trainer };
+        _activeTab = "create";
     }
 
     private async Task CreateUserAsync()

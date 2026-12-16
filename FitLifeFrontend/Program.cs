@@ -10,7 +10,7 @@ builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
 builder.Services.AddAuthorizationCore();
-builder.Services.AddScoped<TokenStore>();
+builder.Services.AddSingleton<TokenStore>();
 builder.Services.AddTransient<BearerTokenHandler>();
 builder.Services.AddScoped<FitLifeAuthStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp =>

@@ -1,0 +1,396 @@
+@page "/admin"
+@using System.Net.Http.Json
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IHttpClientFactory HttpClientFactory
+@inject IConfiguration Config
+
+<PageTitle>Admin - FitLife Digital</PageTitle>
+
+<AuthorizeView>
+    <Authorized Context="auth">
+        @if (!IsAdmin(auth.User))
+        {
+            <div class="alert alert-danger mt-3">
+                Du skal være logget ind som <strong>Admin</strong> for at bruge denne side.
+            </div>
+        }
+        else
+        {
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+                <div>
+                    <h2 class="mb-1">Admin-administration</h2>
+                    <p class="text-muted mb-0">Opret hold i ClassService samt medlemmer og logins i MemberService og AuthService.</p>
+                </div>
+                <button class="btn btn-outline-primary" @onclick="SeedStandardTestData" disabled="@isBusy">
+                    @if (isSeeding)
+                    {
+                        <span>Opretter testdata...</span>
+                    }
+                    else
+                    {
+                        <span>Opret standard testdata (1 klik)</span>
+                    }
+                </button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(globalBanner))
+            {
+                <div class="alert @(globalIsError ? "alert-danger" : "alert-success") alert-dismissible fade show">
+                    @globalBanner
+                </div>
+            }
+
+            <div class="row g-4">
+                <!-- KORT 1: OPRET HOLD -->
+                <div class="col-lg-6">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-header bg-dark text-white">
+                            <h5 class="mb-0">1. Opret nyt hold (ClassService)</h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label class="form-label">Holdnavn</label>
+                                <input class="form-control" @bind="className" placeholder="F.eks. Spinning" />
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Beskrivelse</label>
+                                <input class="form-control" @bind="classDescription" placeholder="F.eks. Høj puls og god energi" />
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">Center</label>
+                                    <select class="form-select" @bind="classCenter">
+                                        @foreach (var c in centers)
+                                        {
+                                            <option value="@c">@c</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Sal / Lokale</label>
+                                    <input class="form-control" @bind="classRoom" placeholder="Sal 1" />
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-8">
+                                    <label class="form-label">Træner</label>
+                                    <input class="form-control" @bind="trainerName" placeholder="Mette" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Kapacitet</label>
+                                    <input type="number" min="1" max="100" class="form-control" @bind="capacity" />
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">Starttidspunkt</label>
+                                    <input type="datetime-local" class="form-control" @bind="classStartLocal" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Sluttidspunkt</label>
+                                    <input type="datetime-local" class="form-control" @bind="classEndLocal" />
+                                </div>
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(classStatus))
+                            {
+                                <div class="alert @(classIsError ? "alert-danger" : "alert-success") py-2">
+                                    @classStatus
+                                </div>
+                            }
+
+                            <button class="btn btn-primary w-100" @onclick="CreateClassAsync" disabled="@isBusy">
+                                Opret hold
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KORT 2: OPRET MEDLEM + BRUGER -->
+                <div class="col-lg-6">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-header bg-dark text-white">
+                            <h5 class="mb-0">2. Opret medlem & login (Member + Auth)</h5>
+                        </div>
+                        <div class="card-body">
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">Fornavn</label>
+                                    <input class="form-control" @bind="firstName" placeholder="Simon" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Efternavn</label>
+                                    <input class="form-control" @bind="lastName" placeholder="Test" />
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">E-mail (bruges til login)</label>
+                                    <input type="email" class="form-control" @bind="memberEmail" placeholder="medlem@fitlife.dk" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Telefon</label>
+                                    <input class="form-control" @bind="memberPhone" placeholder="12345678" />
+                                </div>
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">Hjemmecenter</label>
+                                    <select class="form-select" @bind="homeCenter">
+                                        @foreach (var c in centers)
+                                        {
+                                            <option value="@c">@c</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Rolle i AuthService</label>
+                                    <select class="form-select" @bind="userRole">
+                                        <option value="Member">Member</option>
+                                        <option value="Trainer">Trainer</option>
+                                        <option value="Admin">Admin</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Adgangskode</label>
+                                <input type="text" class="form-control" @bind="userPassword" placeholder="medlem1234" />
+                            </div>
+
+                            @if (!string.IsNullOrWhiteSpace(memberStatus))
+                            {
+                                <div class="alert @(memberIsError ? "alert-danger" : "alert-success") py-2">
+                                    @memberStatus
+                                </div>
+                            }
+
+                            <button class="btn btn-success w-100" @onclick="CreateMemberAndUserAsync" disabled="@isBusy">
+                                Opret medlem & brugerlogin
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </Authorized>
+    <NotAuthorized>
+        <div class="alert alert-warning mt-3">
+            Log venligst ind som Admin for at tilgå administrationspanelet.
+        </div>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    private readonly string[] centers = new[] { "Aarhus C", "Viby J", "Aarhus N", "Risskov", "Højbjerg", "Brabrand" };
+
+    // Hold-felter
+    private string className = "Spinning";
+    private string classDescription = "Høj puls og god energi";
+    private string classCenter = "Aarhus C";
+    private string classRoom = "Sal 1";
+    private string trainerName = "Mette";
+    private int capacity = 10;
+    private DateTime classStartLocal = DateTime.Now.Date.AddDays(1).AddHours(10);
+    private DateTime classEndLocal = DateTime.Now.Date.AddDays(1).AddHours(11);
+
+    // Medlem- og bruger-felter
+    private string firstName = "Simon";
+    private string lastName = "Test";
+    private string memberEmail = "medlem@fitlife.dk";
+    private string memberPhone = "12345678";
+    private string homeCenter = "Aarhus C";
+    private string userRole = "Member";
+    private string userPassword = "medlem1234";
+
+    // UI-tilstand
+    private bool isBusy;
+    private bool isSeeding;
+    private string? globalBanner;
+    private bool globalIsError;
+    private string? classStatus;
+    private bool classIsError;
+    private string? memberStatus;
+    private bool memberIsError;
+
+    private static bool IsAdmin(ClaimsPrincipal user) =>
+        user.IsInRole("Admin") ||
+        user.HasClaim(c => (c.Type == "role" || c.Type == ClaimTypes.Role) && c.Value == "Admin");
+
+    private string GetEndpoint(string key) =>
+        (Config[$"ServiceEndpoints:{key}"] ?? "http://localhost:8080").TrimEnd('/');
+
+    private async Task SeedStandardTestData()
+    {
+        isSeeding = true;
+        globalBanner = null;
+        try
+        {
+            className = "Spinning";
+            classDescription = "Høj puls og god energi";
+            classCenter = "Aarhus C";
+            classRoom = "Sal 1";
+            trainerName = "Mette";
+            capacity = 10;
+            classStartLocal = DateTime.Now.Date.AddDays(1).AddHours(10);
+            classEndLocal = DateTime.Now.Date.AddDays(1).AddHours(11);
+
+            firstName = "Simon";
+            lastName = "Test";
+            memberEmail = "medlem@fitlife.dk";
+            memberPhone = "12345678";
+            homeCenter = "Aarhus C";
+            userRole = "Member";
+            userPassword = "medlem1234";
+
+            var classOk = await CreateClassInternalAsync();
+            var memberOk = await CreateMemberAndUserInternalAsync();
+
+            if (classOk && memberOk)
+            {
+                globalIsError = false;
+                globalBanner = "Standard testdata er oprettet! Du kan nu logge ud og logge ind med medlem@fitlife.dk / medlem1234.";
+            }
+            else
+            {
+                globalIsError = true;
+                globalBanner = "Et eller flere kald fejlede — se detaljerne under de to kort herunder.";
+            }
+        }
+        finally
+        {
+            isSeeding = false;
+        }
+    }
+
+    private async Task CreateClassAsync()
+    {
+        globalBanner = null;
+        await CreateClassInternalAsync();
+    }
+
+    private async Task<bool> CreateClassInternalAsync()
+    {
+        isBusy = true;
+        classStatus = null;
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AdminApi");
+            var startUtc = DateTime.SpecifyKind(classStartLocal, DateTimeKind.Local).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+            var endUtc = DateTime.SpecifyKind(classEndLocal, DateTimeKind.Local).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+
+            var payload = new
+            {
+                name = className,
+                description = classDescription,
+                center = classCenter,
+                room = classRoom,
+                trainerName = trainerName,
+                timeSlot = new { start = startUtc, end = endUtc },
+                capacity = capacity
+            };
+
+            var response = await client.PostAsJsonAsync($"{GetEndpoint("ClassService")}/api/classes", payload);
+            if (response.IsSuccessStatusCode)
+            {
+                classIsError = false;
+                classStatus = $"Holdet '{className}' ({classCenter}) blev oprettet!";
+                return true;
+            }
+
+            var err = await response.Content.ReadAsStringAsync();
+            classIsError = true;
+            classStatus = $"Fejl ({(int)response.StatusCode}): {err}";
+            return false;
+        }
+        catch (Exception ex)
+        {
+            classIsError = true;
+            classStatus = $"Netværksfejl: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private async Task CreateMemberAndUserAsync()
+    {
+        globalBanner = null;
+        await CreateMemberAndUserInternalAsync();
+    }
+
+    private async Task<bool> CreateMemberAndUserInternalAsync()
+    {
+        isBusy = true;
+        memberStatus = null;
+        try
+        {
+            var client = HttpClientFactory.CreateClient("AdminApi");
+            string? createdMemberId = null;
+
+            if (userRole == "Member")
+            {
+                var memberPayload = new
+                {
+                    firstName = firstName,
+                    lastName = lastName,
+                    email = memberEmail,
+                    phone = memberPhone,
+                    homeCenter = homeCenter
+                };
+
+                var memberResp = await client.PostAsJsonAsync($"{GetEndpoint("MemberService")}/api/members", memberPayload);
+                if (!memberResp.IsSuccessStatusCode)
+                {
+                    var err = await memberResp.Content.ReadAsStringAsync();
+                    memberIsError = true;
+                    memberStatus = $"Kunne ikke oprette medlem ({(int)memberResp.StatusCode}): {err}";
+                    return false;
+                }
+
+                var created = await memberResp.Content.ReadFromJsonAsync<MemberCreatedDto>();
+                createdMemberId = created?.Id;
+            }
+
+            var userPayload = new
+            {
+                email = memberEmail,
+                password = userPassword,
+                role = userRole,
+                memberId = createdMemberId
+            };
+
+            var userResp = await client.PostAsJsonAsync($"{GetEndpoint("AuthService")}/api/auth/users", userPayload);
+            if (userResp.IsSuccessStatusCode)
+            {
+                memberIsError = false;
+                memberStatus = createdMemberId != null
+                    ? $"Medlem (ID: {createdMemberId}) og login ({memberEmail}) er oprettet!"
+                    : $"Bruger ({memberEmail} - {userRole}) er oprettet!";
+                return true;
+            }
+
+            var userErr = await userResp.Content.ReadAsStringAsync();
+            memberIsError = true;
+            memberStatus = $"Medlem oprettet, men AuthService fejlede ({(int)userResp.StatusCode}): {userErr}";
+            return false;
+        }
+        catch (Exception ex)
+        {
+            memberIsError = true;
+            memberStatus = $"Netværksfejl: {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            isBusy = false;
+        }
+    }
+
+    private sealed class MemberCreatedDto
+    {
+        public string Id { get; set; } = string.Empty;
+    }
+}

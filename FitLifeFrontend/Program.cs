@@ -11,6 +11,7 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 
 builder.Services.AddAuthorizationCore();
 builder.Services.AddSingleton<TokenStore>();
+builder.Services.AddHttpClient("AdminApi").AddHttpMessageHandler<BearerTokenHandler>();
 builder.Services.AddTransient<BearerTokenHandler>();
 builder.Services.AddScoped<FitLifeAuthStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp =>

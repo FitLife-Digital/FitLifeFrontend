@@ -1,0 +1,301 @@
+@page "/bookings"
+@using System.Net
+@using Microsoft.AspNetCore.Components.Authorization
+@using FitLifeFrontend.Auth
+@using FitLifeFrontend.Clients
+@using FitLifeFrontend.Models
+@inject IBookingClient BookingClient
+@inject IClassClient ClassClient
+@inject IMemberClient MemberClient
+@inject FitLifeAuthStateProvider AuthStateProvider
+
+<PageTitle>Mine bookinger & Medlemskab - FitLife Digital</PageTitle>
+
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div>
+            <h1 class="h3 mb-1">Mine bookinger & Medlemsoversigt</h1>
+            <p class="text-muted mb-0">Administrer dine kommende holdtilmeldinger og se din medlemsstatus.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="/" class="btn btn-outline-secondary btn-sm">Tilbage til holdplan</a>
+            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="LoadDataAsync" disabled="@_isLoading">
+                @(_isLoading ? "Opdaterer..." : "Opdater")
+            </button>
+        </div>
+    </div>
+
+    <AuthorizeView>
+        <NotAuthorized Context="unauthContext">
+            <div class="alert alert-warning">
+                Du skal være logget ind for at se dine bookinger og din medlemsoversigt.
+                <a href="/login" class="alert-link ms-1">Gå til log ind</a>.
+            </div>
+        </NotAuthorized>
+        <Authorized Context="authContext">
+            @if (!string.IsNullOrWhiteSpace(_feedbackMessage))
+            {
+                <div class="alert @(_feedbackIsError ? "alert-danger" : "alert-success") alert-dismissible fade show" role="alert">
+                    @_feedbackMessage
+                    <button type="button" class="btn-close" aria-label="Luk" @onclick="() => _feedbackMessage = null"></button>
+                </div>
+            }
+
+            @if (_isLoading)
+            {
+                <div class="d-flex align-items-center gap-2 text-muted my-4">
+                    <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+                    <span>Henter medlemsoversigt og bookinger...</span>
+                </div>
+            }
+            else
+            {
+                <div class="row g-4">
+                    <div class="col-lg-4">
+                        <div class="card shadow-sm h-100">
+                            <div class="card-header bg-white">
+                                <h2 class="h5 mb-0">Medlemsoversigt</h2>
+                            </div>
+                            <div class="card-body">
+                                @if (!string.IsNullOrWhiteSpace(_memberError))
+                                {
+                                    <div class="alert alert-danger small mb-0">@_memberError</div>
+                                }
+                                else if (_member is not null)
+                                {
+                                    <div class="d-flex justify-content-between align-items-center mb-3">
+                                        <span class="fw-semibold fs-5">@_member.FullName</span>
+                                        <span class="badge @(_member.Membership.IsActive ? "bg-success" : "bg-warning text-dark")">
+                                            @_member.Membership.Status
+                                        </span>
+                                    </div>
+
+                                    <dl class="row small mb-0">
+                                        <dt class="col-5 text-muted">E-mail</dt>
+                                        <dd class="col-7">@AuthStateProvider.CurrentUser?.Email</dd>
+
+                                        <dt class="col-5 text-muted">Rolle</dt>
+                                        <dd class="col-7">@AuthStateProvider.CurrentUser?.Role</dd>
+
+                                        <dt class="col-5 text-muted">Medlems-ID</dt>
+                                        <dd class="col-7 text-break"><code>@AuthStateProvider.CurrentUser?.MemberId</code></dd>
+
+                                        @if (!string.IsNullOrWhiteSpace(_member.HomeCenter))
+                                        {
+                                            <dt class="col-5 text-muted">Hjemmecenter</dt>
+                                            <dd class="col-7">@_member.HomeCenter</dd>
+                                        }
+
+                                        <dt class="col-5 text-muted">Medlem siden</dt>
+                                        <dd class="col-7">@_member.Membership.StartDate.ToString("dd-MM-yyyy")</dd>
+                                    </dl>
+                                }
+                                else
+                                {
+                                    <p class="text-muted small mb-2">
+                                        Du er logget ind som <strong>@AuthStateProvider.CurrentUser?.Email</strong>
+                                        (<span class="badge bg-secondary">@AuthStateProvider.CurrentUser?.Role</span>).
+                                    </p>
+                                    <p class="text-muted small mb-0">
+                                        Denne konto har ikke en tilknyttet medlemsprofil (kun brugere med rollen <em>Member</em> kan oprette bookinger).
+                                    </p>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-8">
+                        <div class="card shadow-sm">
+                            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                                <h2 class="h5 mb-0">Mine aktive bookinger</h2>
+                                <span class="badge bg-primary">@_bookings.Count</span>
+                            </div>
+                            <div class="card-body">
+                                @if (!string.IsNullOrWhiteSpace(_bookingsError))
+                                {
+                                    <div class="alert alert-danger mb-0">@_bookingsError</div>
+                                }
+                                else if (_bookings.Count == 0)
+                                {
+                                    <p class="text-muted mb-3">Du har ingen aktive holdbookinger lige nu.</p>
+                                    <a href="/" class="btn btn-primary btn-sm">Find et hold på holdplanen</a>
+                                }
+                                else
+                                {
+                                    <div class="list-group list-group-flush">
+                                        @foreach (var booking in _bookings)
+                                        {
+                                            var fitnessClass = _classesById.GetValueOrDefault(booking.ClassId);
+                                            var isBusy = _busyBookingIds.Contains(booking.Id);
+                                            var hasStarted = fitnessClass?.HasStarted ?? false;
+
+                                            <div class="list-group-item px-0 py-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
+                                                <div>
+                                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                                        <strong class="fs-6">@(fitnessClass?.Name ?? $"Hold ({booking.ClassId})")</strong>
+                                                        @if (fitnessClass is not null)
+                                                        {
+                                                            <span class="badge bg-light text-dark border">@fitnessClass.Center</span>
+                                                        }
+                                                        <span class="badge bg-success">@booking.Status</span>
+                                                    </div>
+
+                                                    @if (fitnessClass is not null)
+                                                    {
+                                                        <div class="small text-muted">
+                                                            @fitnessClass.TimeSlot.Start.ToLocalTime().ToString("ddd dd. MMM kl. HH:mm")
+                                                            - @fitnessClass.TimeSlot.End.ToLocalTime().ToString("HH:mm")
+                                                            @if (!string.IsNullOrWhiteSpace(fitnessClass.Room))
+                                                            {
+                                                                <span> · Sal: @fitnessClass.Room</span>
+                                                            }
+                                                        </div>
+                                                    }
+                                                </div>
+
+                                                <div>
+                                                    @if (hasStarted)
+                                                    {
+                                                        <span class="badge bg-secondary">Holdet er startet</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-outline-danger"
+                                                                disabled="@isBusy"
+                                                                @onclick="() => CancelBookingAsync(booking)">
+                                                            @(isBusy ? "Afmelder..." : "Afmeld booking")
+                                                        </button>
+                                                    }
+                                                </div>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            }
+        </Authorized>
+    </AuthorizeView>
+</div>
+
+@code {
+    private Member? _member;
+    private List<Booking> _bookings = [];
+    private Dictionary<string, FitnessClass> _classesById = [];
+    private readonly HashSet<string> _busyBookingIds = [];
+
+    private bool _isLoading;
+    private string? _memberError;
+    private string? _bookingsError;
+    private string? _feedbackMessage;
+    private bool _feedbackIsError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        _member = null;
+        _bookings = [];
+        _memberError = null;
+        _bookingsError = null;
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (authState.User.Identity?.IsAuthenticated != true)
+        {
+            return;
+        }
+
+        _isLoading = true;
+        try
+        {
+            var currentUser = AuthStateProvider.CurrentUser;
+            if (currentUser is null || string.IsNullOrWhiteSpace(currentUser.MemberId))
+            {
+                return;
+            }
+
+            try
+            {
+                _member = await MemberClient.GetMyMemberAsync();
+            }
+            catch (ApiException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
+            {
+                _member = null;
+            }
+            catch (ApiException ex)
+            {
+                _memberError = $"Kunne ikke hente medlemsdata: {ex.Message}";
+            }
+            catch (HttpRequestException)
+            {
+                _memberError = "Kunne ikke oprette forbindelse til MemberService.";
+            }
+
+            try
+            {
+                var classesTask = ClassClient.GetClassesAsync();
+                var bookingsTask = BookingClient.GetMyBookingsAsync(BookingStatus.Active);
+
+                await Task.WhenAll(classesTask, bookingsTask);
+
+                _classesById = classesTask.Result.ToDictionary(c => c.Id, c => c);
+                _bookings = bookingsTask.Result
+                    .OrderBy(b => _classesById.TryGetValue(b.ClassId, out var c) ? c.TimeSlot.Start : DateTimeOffset.MaxValue)
+                    .ToList();
+            }
+            catch (ApiException ex)
+            {
+                _bookingsError = $"Kunne ikke hente dine bookinger: {ex.Message}";
+            }
+            catch (HttpRequestException)
+            {
+                _bookingsError = "Kunne ikke oprette forbindelse til BookingService eller ClassService.";
+            }
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task CancelBookingAsync(Booking booking)
+    {
+        _feedbackMessage = null;
+        _busyBookingIds.Add(booking.Id);
+
+        try
+        {
+            await BookingClient.CancelBookingAsync(booking.Id);
+            _bookings.RemoveAll(b => b.Id == booking.Id);
+
+            var className = _classesById.GetValueOrDefault(booking.ClassId)?.Name ?? "holdet";
+            _feedbackIsError = false;
+            _feedbackMessage = $"Din booking på {className} er afmeldt, og pladsen er frigivet.";
+        }
+        catch (ApiException ex)
+        {
+            _feedbackIsError = true;
+            _feedbackMessage = ex.ErrorCode switch
+            {
+                "CLASS_ALREADY_STARTED" => "Holdet er allerede startet og kan ikke afmeldes.",
+                "NOT_YOUR_BOOKING" => "Du kan kun afmelde dine egne bookinger.",
+                _ => ex.Message
+            };
+        }
+        catch (HttpRequestException)
+        {
+            _feedbackIsError = true;
+            _feedbackMessage = "Netværksfejl ved afmelding mod BookingService.";
+        }
+        finally
+        {
+            _busyBookingIds.Remove(booking.Id);
+        }
+    }
+}

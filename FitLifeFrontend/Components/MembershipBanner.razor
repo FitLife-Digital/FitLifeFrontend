@@ -43,6 +43,13 @@
                 </div>
             }
         }
+        else if (_isStaffRole)
+        {
+            <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4" role="status">
+                <span>Du er logget ind som <strong>@_staffRoleLabel</strong>. Se holdoversigt og deltagerlister på trænersiden.</span>
+                <a href="/trainer" class="btn btn-sm btn-outline-primary">Åbn træneroversigt</a>
+            </div>
+        }
         else if (_noMemberProfileMessage is not null)
         {
             <div class="alert alert-info mb-4" role="status">
@@ -69,6 +76,8 @@
     public EventCallback<bool> OnMembershipEvaluated { get; set; }
 
     private Member? _member;
+    private bool _isStaffRole;
+    private string _staffRoleLabel = string.Empty;
     private string? _noMemberProfileMessage;
     private string? _errorMessage;
     private bool _isLoading;
@@ -81,6 +90,8 @@
     public async Task LoadMemberStatusAsync()
     {
         _member = null;
+        _isStaffRole = false;
+        _staffRoleLabel = string.Empty;
         _noMemberProfileMessage = null;
         _errorMessage = null;
 
@@ -94,7 +105,16 @@
         var currentUser = AuthStateProvider.CurrentUser;
         if (currentUser is not null && string.IsNullOrWhiteSpace(currentUser.MemberId))
         {
-            _noMemberProfileMessage = $"Du er logget ind som {currentUser.Role} uden en tilknyttet medlemsprofil.";
+            if (currentUser.Role is Role.Trainer or Role.Admin)
+            {
+                _isStaffRole = true;
+                _staffRoleLabel = currentUser.Role == Role.Trainer ? "træner" : "administrator";
+            }
+            else
+            {
+                _noMemberProfileMessage = $"Du er logget ind som {currentUser.Role} uden en tilknyttet medlemsprofil.";
+            }
+
             await OnMembershipEvaluated.InvokeAsync(false);
             return;
         }

@@ -18,11 +18,30 @@
         </div>
         <AuthorizeView>
             <Authorized Context="navAuth">
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="bookings">
-                        <span class="bi bi-bookmark-check-nav-menu" aria-hidden="true"></span> Mine bookinger
-                    </NavLink>
-                </div>
+                @if (navAuth.User.IsInRole("Member"))
+                {
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="bookings">
+                            <span class="bi bi-bookmark-check-nav-menu" aria-hidden="true"></span> Mine bookinger
+                        </NavLink>
+                    </div>
+                }
+                @if (navAuth.User.IsInRole("Trainer") || navAuth.User.IsInRole("Admin"))
+                {
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="trainer">
+                            <span class="bi bi-people-fill" aria-hidden="true"></span> Træner
+                        </NavLink>
+                    </div>
+                }
+                @if (navAuth.User.IsInRole("Admin") || navAuth.User.HasClaim(c => c.Type == "role" && c.Value == "Admin"))
+                {
+                    <div class="nav-item px-3">
+                        <NavLink class="nav-link" href="admin">
+                            <span class="bi bi-gear-fill" aria-hidden="true"></span> Admin
+                        </NavLink>
+                    </div>
+                }
             </Authorized>
             <NotAuthorized Context="navUnauth">
                 <div class="nav-item px-3">
@@ -31,16 +50,6 @@
                     </NavLink>
                 </div>
             </NotAuthorized>
-        </AuthorizeView>
-        <AuthorizeView>
-            @if (context.User.IsInRole("Admin") || context.User.HasClaim(c => c.Type == "role" && c.Value == "Admin"))
-            {
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="admin">
-                        <span class="bi bi-gear-fill" aria-hidden="true"></span> Admin
-                    </NavLink>
-                </div>
-            }
         </AuthorizeView>
     </nav>
 </div>

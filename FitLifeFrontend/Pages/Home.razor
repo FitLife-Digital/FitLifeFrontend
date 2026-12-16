@@ -121,7 +121,16 @@
                             </ul>
 
                             <div class="d-flex justify-content-between align-items-center pt-2 border-top">
-                                @if (item.HasStarted)
+                                @if (_isStaffRole)
+                                {
+                                    <span class="small text-muted">
+                                        @(item.HasStarted ? "Holdet er startet" : "Trænervisning")
+                                    </span>
+                                    <a href="/trainer?classId=@item.Id" class="btn btn-sm btn-outline-primary">
+                                        Se deltagere
+                                    </a>
+                                }
+                                else if (item.HasStarted)
                                 {
                                     <span class="badge bg-secondary">Holdet er startet</span>
                                 }
@@ -189,6 +198,7 @@
 
     private bool _isAuthenticated;
     private bool _hasActiveMembership;
+    private bool _isStaffRole;
 
     private IReadOnlyList<string> AvailableCenters =>
         _classes.Select(c => c.Center)
@@ -210,6 +220,7 @@
     {
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         _isAuthenticated = authState.User.Identity?.IsAuthenticated == true;
+        _isStaffRole = authState.User.IsInRole("Trainer") || authState.User.IsInRole("Admin");
         await LoadScheduleAsync();
     }
 

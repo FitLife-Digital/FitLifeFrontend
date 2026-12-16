@@ -1,66 +1,117 @@
-﻿@using Microsoft.AspNetCore.Components.Authorization
+﻿@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using FitLifeFrontend.Auth
+@inject FitLifeAuthStateProvider AuthStateProvider
+@inject NavigationManager Navigation
 
-<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">FitLife Digital</a>
-        <button title="Navigation menu" class="navbar-toggler" @onclick="ToggleNavMenu">
-            <span class="navbar-toggler-icon"></span>
-        </button>
-    </div>
-</div>
+<header class="fl-topbar">
+    <div class="fl-topbar-inner">
+        <div class="fl-topbar-left">
+            <a class="fl-brand" href="">
+                <span class="fl-brand-mark" aria-hidden="true"></span>
+                <span>FitLife Digital</span>
+            </a>
 
-<div class="@NavMenuCssClass nav-scrollable" @onclick="ToggleNavMenu">
-    <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-calendar-week-nav-menu" aria-hidden="true"></span> Holdplan
-            </NavLink>
+            <nav aria-label="Hovednavigation" class="fl-nav-desktop">
+                <NavLink class="fl-nav-link" href="" Match="NavLinkMatch.All">
+                    Holdplan
+                </NavLink>
+                <AuthorizeView>
+                    <Authorized Context="navAuth">
+                        @if (navAuth.User.IsInRole("Member"))
+                        {
+                            <NavLink class="fl-nav-link" href="bookings">
+                                Mine bookinger
+                            </NavLink>
+                        }
+                        @if (navAuth.User.IsInRole("Trainer") || navAuth.User.IsInRole("Admin"))
+                        {
+                            <NavLink class="fl-nav-link" href="trainer">
+                                Træneroversigt
+                            </NavLink>
+                        }
+                        @if (IsAdmin(navAuth.User))
+                        {
+                            <NavLink class="fl-nav-link" href="admin">
+                                Administration
+                            </NavLink>
+                        }
+                    </Authorized>
+                </AuthorizeView>
+            </nav>
         </div>
-        <AuthorizeView>
-            <Authorized Context="navAuth">
-                @if (navAuth.User.IsInRole("Member"))
-                {
-                    <div class="nav-item px-3">
-                        <NavLink class="nav-link" href="bookings">
-                            <span class="bi bi-bookmark-check-nav-menu" aria-hidden="true"></span> Mine bookinger
-                        </NavLink>
+
+        <div class="fl-topbar-right">
+            <AuthorizeView>
+                <Authorized Context="auth">
+                    @{
+                        var email = AuthStateProvider.CurrentUser?.Email ?? auth.User.Identity?.Name;
+                        var role = GetRoleLabel(auth.User);
+                    }
+                    <div class="fl-user-pill" title="@email">
+                        <span class="fl-user-dot" aria-hidden="true"></span>
+                        <span class="fl-user-text">@email · @role</span>
                     </div>
-                }
-                @if (navAuth.User.IsInRole("Trainer") || navAuth.User.IsInRole("Admin"))
-                {
-                    <div class="nav-item px-3">
-                        <NavLink class="nav-link" href="trainer">
-                            <span class="bi bi-people-fill" aria-hidden="true"></span> Træner
-                        </NavLink>
-                    </div>
-                }
-                @if (navAuth.User.IsInRole("Admin") || navAuth.User.HasClaim(c => c.Type == "role" && c.Value == "Admin"))
-                {
-                    <div class="nav-item px-3">
-                        <NavLink class="nav-link" href="admin">
-                            <span class="bi bi-gear-fill" aria-hidden="true"></span> Admin
-                        </NavLink>
-                    </div>
-                }
-            </Authorized>
-            <NotAuthorized Context="navUnauth">
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="login">
-                        <span class="bi bi-box-arrow-in-right-nav-menu" aria-hidden="true"></span> Log ind
-                    </NavLink>
-                </div>
-            </NotAuthorized>
-        </AuthorizeView>
-    </nav>
-</div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LogoutAsync">
+                        Log ud
+                    </button>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="/login" class="btn btn-sm btn-primary">Log ind</a>
+                </NotAuthorized>
+            </AuthorizeView>
+
+            <button type="button"
+                    class="fl-mobile-toggle"
+                    aria-label="Åbn navigation"
+                    aria-expanded="@(!_collapseNavMenu)"
+                    @onclick="ToggleNavMenu">
+                ☰
+            </button>
+        </div>
+    </div>
+
+    @if (!_collapseNavMenu)
+    {
+        <nav aria-label="Mobilnavigation" class="fl-nav-mobile" @onclick="ToggleNavMenu">
+            <NavLink class="fl-mobile-link" href="" Match="NavLinkMatch.All">Holdplan</NavLink>
+            <AuthorizeView>
+                <Authorized Context="mobileAuth">
+                    @if (mobileAuth.User.IsInRole("Member"))
+                    {
+                        <NavLink class="fl-mobile-link" href="bookings">Mine bookinger</NavLink>
+                    }
+                    @if (mobileAuth.User.IsInRole("Trainer") || mobileAuth.User.IsInRole("Admin"))
+                    {
+                        <NavLink class="fl-mobile-link" href="trainer">Træneroversigt</NavLink>
+                    }
+                    @if (IsAdmin(mobileAuth.User))
+                    {
+                        <NavLink class="fl-mobile-link" href="admin">Administration</NavLink>
+                    }
+                </Authorized>
+            </AuthorizeView>
+        </nav>
+    }
+</header>
 
 @code {
-    private bool collapseNavMenu = true;
+    private bool _collapseNavMenu = true;
 
-    private string? NavMenuCssClass => collapseNavMenu ? "collapse" : null;
+    private void ToggleNavMenu() => _collapseNavMenu = !_collapseNavMenu;
 
-    private void ToggleNavMenu()
+    private static bool IsAdmin(ClaimsPrincipal user) =>
+        user.IsInRole("Admin") ||
+        user.HasClaim(c => (c.Type == "role" || c.Type == ClaimTypes.Role) && c.Value == "Admin");
+
+    private static string GetRoleLabel(ClaimsPrincipal user) =>
+        user.FindFirst(ClaimTypes.Role)?.Value
+        ?? user.FindFirst("role")?.Value
+        ?? "Bruger";
+
+    private async Task LogoutAsync()
     {
-        collapseNavMenu = !collapseNavMenu;
+        await AuthStateProvider.MarkUserAsLoggedOutAsync();
+        Navigation.NavigateTo("/login");
     }
 }

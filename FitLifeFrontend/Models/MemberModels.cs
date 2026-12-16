@@ -19,3 +19,20 @@ public record Member(
 {
     public string FullName => $"{FirstName} {LastName}".Trim();
 }
+
+public record CreateMemberRequest(
+    string FirstName,
+    string LastName,
+    string Email,
+    string? Phone,
+    string? HomeCenter);
+
+public record UpdateMemberRequest(
+    string FirstName,
+    string LastName,
+    string Email,
+    string? Phone,
+    string? HomeCenter);
+
+public record UpdateMembershipStatusRequest(
+    MembershipStatus Status);

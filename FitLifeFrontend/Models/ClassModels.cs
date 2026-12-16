@@ -15,3 +15,12 @@ public record FitnessClass(
     int Capacity,
     bool HasStarted,
     DateTimeOffset CreatedAt);
+
+public record CreateClassRequest(
+    string Name,
+    string? Description,
+    string Center,
+    string? Room,
+    string? TrainerName,
+    TimeSlot TimeSlot,
+    int Capacity);

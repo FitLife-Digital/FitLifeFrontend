@@ -1,522 +1,1074 @@
 @page "/admin"
-@using System.Net.Http.Json
+@using System.Net
 @using System.Security.Claims
 @using Microsoft.AspNetCore.Components.Authorization
-@inject IHttpClientFactory HttpClientFactory
-@inject IConfiguration Config
+@using FitLifeFrontend.Auth
+@using FitLifeFrontend.Clients
+@using FitLifeFrontend.Models
+@inject IAuthClient AuthClient
+@inject IMemberClient MemberClient
+@inject IClassClient ClassClient
+@inject FitLifeAuthStateProvider AuthStateProvider
 
-<PageTitle>Admin - FitLife Digital</PageTitle>
+<PageTitle>Administration - FitLife Digital</PageTitle>
 
-<AuthorizeView>
-    <Authorized Context="auth">
-        @if (!IsAdmin(auth.User))
-        {
-            <div class="alert alert-danger mt-3">
-                Du skal være logget ind som <strong>Admin</strong> for at bruge denne side.
+<div class="container-fluid py-3">
+    <AuthorizeView>
+        <NotAuthorized>
+            <div class="alert alert-warning">
+                Du skal være logget ind som <strong>Admin</strong> for at tilgå administrationssiden.
+                <a href="/login" class="alert-link ms-1">Gå til log ind</a>.
             </div>
-        }
-        else
-        {
-            <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
-                <div>
-                    <h2 class="mb-1">Admin-administration</h2>
-                    <p class="text-muted mb-0">Opret hold i ClassService samt medlemmer og logins i MemberService og AuthService.</p>
-                </div>
-                <button class="btn btn-outline-primary" @onclick="SeedStandardTestData" disabled="@isBusy">
-                    @if (isSeeding)
-                    {
-                        <span>Opretter testdata...</span>
-                    }
-                    else
-                    {
-                        <span>Opret standard testdata (1 klik)</span>
-                    }
-                </button>
-            </div>
-
-            @if (!string.IsNullOrWhiteSpace(globalBanner))
+        </NotAuthorized>
+        <Authorized Context="auth">
+            @if (!IsAdmin(auth.User))
             {
-                <div class="alert @(globalIsError ? "alert-danger" : "alert-success") alert-dismissible fade show">
-                    @globalBanner
+                <div class="alert alert-danger">
+                    Du skal have rollen <strong>Admin</strong> for at administrere brugere, medlemmer og hold.
                 </div>
             }
-
-            <div class="row g-4 mb-4">
-                <!-- KORT 1: OPRET HOLD -->
-                <div class="col-lg-6">
-                    <div class="card shadow-sm h-100">
-                        <div class="card-header bg-dark text-white">
-                            <h5 class="mb-0">1. Opret nyt hold (ClassService)</h5>
-                        </div>
-                        <div class="card-body">
-                            <div class="mb-3">
-                                <label class="form-label">Holdnavn</label>
-                                <input class="form-control" @bind="className" placeholder="F.eks. Spinning" />
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">Beskrivelse</label>
-                                <input class="form-control" @bind="classDescription" placeholder="F.eks. Høj puls og god energi" />
-                            </div>
-                            <div class="row g-2 mb-3">
-                                <div class="col-md-6">
-                                    <label class="form-label">Center</label>
-                                    <select class="form-select" @bind="classCenter">
-                                        @foreach (var c in centers)
-                                        {
-                                            <option value="@c">@c</option>
-                                        }
-                                    </select>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label">Sal / Lokale</label>
-                                    <input class="form-control" @bind="classRoom" placeholder="Sal 1" />
-                                </div>
-                            </div>
-                            <div class="row g-2 mb-3">
-                                <div class="col-md-8">
-                                    <label class="form-label">Træner</label>
-                                    <input class="form-control" @bind="trainerName" placeholder="Mette" />
-                                </div>
-                                <div class="col-md-4">
-                                    <label class="form-label">Kapacitet</label>
-                                    <input type="number" min="1" max="100" class="form-control" @bind="capacity" />
-                                </div>
-                            </div>
-                            <div class="row g-2 mb-3">
-                                <div class="col-md-6">
-                                    <label class="form-label">Starttidspunkt (dansk tid)</label>
-                                    <input type="datetime-local" class="form-control" @bind="classStartLocal" />
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label">Sluttidspunkt (dansk tid)</label>
-                                    <input type="datetime-local" class="form-control" @bind="classEndLocal" />
-                                </div>
-                            </div>
-
-                            @if (!string.IsNullOrWhiteSpace(classStatus))
-                            {
-                                <div class="alert @(classIsError ? "alert-danger" : "alert-success") py-2">
-                                    @classStatus
-                                </div>
-                            }
-
-                            <button class="btn btn-primary w-100" @onclick="CreateClassAsync" disabled="@isBusy">
-                                Opret hold
-                            </button>
-                        </div>
+            else
+            {
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                    <div>
+                        <h1 class="h3 mb-1">Administration</h1>
+                        <p class="text-muted mb-0">Opret brugere, administrér medlemskaber, vedligehold login-konti og opret hold.</p>
                     </div>
+                    <button type="button" class="btn btn-outline-primary btn-sm" @onclick="LoadAdminDataAsync" disabled="@_isLoading">
+                        @(_isLoading ? "Opdaterer..." : "Opdatér alle data")
+                    </button>
                 </div>
 
-                <!-- KORT 2: OPRET MEDLEM + BRUGER -->
-                <div class="col-lg-6">
-                    <div class="card shadow-sm h-100">
-                        <div class="card-header bg-dark text-white">
-                            <h5 class="mb-0">2. Opret medlem & login (Member + Auth)</h5>
-                        </div>
-                        <div class="card-body">
-                            <div class="row g-2 mb-3">
-                                <div class="col-md-6">
-                                    <label class="form-label">Fornavn</label>
-                                    <input class="form-control" @bind="firstName" placeholder="Simon" />
+                @if (!string.IsNullOrWhiteSpace(_feedbackMessage))
+                {
+                    <div class="alert @(_feedbackIsError ? "alert-danger" : "alert-success") alert-dismissible fade show" role="alert">
+                        @_feedbackMessage
+                        <button type="button" class="btn-close" aria-label="Luk" @onclick="() => _feedbackMessage = null"></button>
+                    </div>
+                }
+
+                <!-- FANER -->
+                <ul class="nav nav-tabs mb-4">
+                    <li class="nav-item">
+                        <button type="button"
+                                class="nav-link @(_activeTab == "create" ? "active" : "")"
+                                @onclick='() => _activeTab = "create"'>
+                            Opret bruger
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button"
+                                class="nav-link @(_activeTab == "members" ? "active" : "")"
+                                @onclick='() => _activeTab = "members"'>
+                            Medlemmer (@_members.Count)
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button"
+                                class="nav-link @(_activeTab == "users" ? "active" : "")"
+                                @onclick='() => _activeTab = "users"'>
+                            Brugerkonti (@_users.Count)
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <button type="button"
+                                class="nav-link @(_activeTab == "classes" ? "active" : "")"
+                                @onclick='() => _activeTab = "classes"'>
+                            Hold (@_classes.Count)
+                        </button>
+                    </li>
+                </ul>
+
+                <!-- FANE 1: OPRET BRUGER -->
+                @if (_activeTab == "create")
+                {
+                    <div class="row">
+                        <div class="col-lg-8 col-xl-7">
+                            <div class="card shadow-sm">
+                                <div class="card-header bg-white">
+                                    <h2 class="h5 mb-0">Opret ny bruger</h2>
                                 </div>
-                                <div class="col-md-6">
-                                    <label class="form-label">Efternavn</label>
-                                    <input class="form-control" @bind="lastName" placeholder="Test" />
-                                </div>
-                            </div>
-                            <div class="row g-2 mb-3">
-                                <div class="col-md-6">
-                                    <label class="form-label">E-mail (bruges til login)</label>
-                                    <input type="email" class="form-control" @bind="memberEmail" placeholder="medlem@fitlife.dk" />
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label">Telefon</label>
-                                    <input class="form-control" @bind="memberPhone" placeholder="12345678" />
-                                </div>
-                            </div>
-                            <div class="row g-2 mb-3">
-                                <div class="col-md-6">
-                                    <label class="form-label">Hjemmecenter</label>
-                                    <select class="form-select" @bind="homeCenter">
-                                        @foreach (var c in centers)
+                                <div class="card-body">
+                                    <EditForm Model="_createUserForm" OnValidSubmit="CreateUserAsync">
+                                        <div class="mb-3">
+                                            <label for="userRoleSelect" class="form-label fw-semibold">Rolle</label>
+                                            <select id="userRoleSelect" class="form-select" @bind="_createUserForm.Role">
+                                                <option value="@Role.Member">Member (Medlem – med medlemsprofil)</option>
+                                                <option value="@Role.Trainer">Trainer (Træner – hold & deltagerlister)</option>
+                                                <option value="@Role.Admin">Admin (Administrator – fuld adgang)</option>
+                                            </select>
+                                        </div>
+
+                                        @if (_createUserForm.Role == Role.Member)
                                         {
-                                            <option value="@c">@c</option>
+                                            <div class="row g-3 mb-3">
+                                                <div class="col-md-6">
+                                                    <label for="firstNameInput" class="form-label">Fornavn *</label>
+                                                    <input id="firstNameInput"
+                                                           class="form-control"
+                                                           placeholder="F.eks. Anna"
+                                                           @bind="_createUserForm.FirstName"
+                                                           required />
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label for="lastNameInput" class="form-label">Efternavn *</label>
+                                                    <input id="lastNameInput"
+                                                           class="form-control"
+                                                           placeholder="F.eks. Jensen"
+                                                           @bind="_createUserForm.LastName"
+                                                           required />
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label for="phoneInput" class="form-label">Telefon</label>
+                                                    <input id="phoneInput"
+                                                           class="form-control"
+                                                           placeholder="F.eks. 12345678"
+                                                           @bind="_createUserForm.Phone" />
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label for="homeCenterInput" class="form-label">Hjemmecenter</label>
+                                                    <select id="homeCenterInput" class="form-select" @bind="_createUserForm.HomeCenter">
+                                                        <option value="">Vælg center...</option>
+                                                        @foreach (var center in Centers)
+                                                        {
+                                                            <option value="@center">@center</option>
+                                                        }
+                                                    </select>
+                                                </div>
+                                            </div>
                                         }
+                                        else
+                                        {
+                                            <div class="alert alert-light border small mb-3">
+                                                Brugere med rollen <strong>@_createUserForm.Role</strong> oprettes som personalekonto i AuthService uden en medlemsprofil i MemberService.
+                                            </div>
+                                        }
+
+                                        <div class="row g-3 mb-4">
+                                            <div class="col-md-6">
+                                                <label for="emailInput" class="form-label">E-mail *</label>
+                                                <input id="emailInput"
+                                                       type="email"
+                                                       class="form-control"
+                                                       placeholder="navn@fitlife.dk"
+                                                       @bind="_createUserForm.Email"
+                                                       required />
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label for="passwordInput" class="form-label">Adgangskode *</label>
+                                                <input id="passwordInput"
+                                                       type="password"
+                                                       class="form-control"
+                                                       placeholder="Min. 8 tegn"
+                                                       @bind="_createUserForm.Password"
+                                                       required />
+                                            </div>
+                                        </div>
+
+                                        <div class="d-flex justify-content-end gap-2">
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary"
+                                                    disabled="@_isSubmitting"
+                                                    @onclick="ResetCreateUserForm">
+                                                Ryd felter
+                                            </button>
+                                            <button type="submit"
+                                                    class="btn btn-primary"
+                                                    disabled="@_isSubmitting">
+                                                @(_isSubmitting ? "Opretter..." : $"Opret {_createUserForm.Role}")
+                                            </button>
+                                        </div>
+                                    </EditForm>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+
+                <!-- FANE 2: MEDLEMMER -->
+                @if (_activeTab == "members")
+                {
+                    @if (_editingMember is not null)
+                    {
+                        <div class="card border-primary shadow-sm mb-4">
+                            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
+                                <span class="fw-semibold">Redigér medlem: @_editingMember.FullName</span>
+                                <button type="button" class="btn-close btn-close-white" aria-label="Luk" @onclick="CancelEditMember"></button>
+                            </div>
+                            <div class="card-body">
+                                <div class="row g-3">
+                                    <div class="col-md-4">
+                                        <label class="form-label">Fornavn</label>
+                                        <input class="form-control" @bind="_editMemberForm.FirstName" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Efternavn</label>
+                                        <input class="form-control" @bind="_editMemberForm.LastName" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">E-mail</label>
+                                        <input type="email" class="form-control" @bind="_editMemberForm.Email" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Telefon</label>
+                                        <input class="form-control" @bind="_editMemberForm.Phone" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">Hjemmecenter</label>
+                                        <select class="form-select" @bind="_editMemberForm.HomeCenter">
+                                            <option value="">Intet valgt</option>
+                                            @foreach (var center in Centers)
+                                            {
+                                                <option value="@center">@center</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4 d-flex align-items-end justify-content-end gap-2">
+                                        <button type="button" class="btn btn-outline-secondary" @onclick="CancelEditMember">Annullér</button>
+                                        <button type="button" class="btn btn-primary" disabled="@_isBusy" @onclick="SaveMemberEditAsync">
+                                            Gem ændringer
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    <div class="card shadow-sm mb-3">
+                        <div class="card-body">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label for="memberSearch" class="form-label">Søg medlem</label>
+                                    <input id="memberSearch"
+                                           class="form-control"
+                                           placeholder="Navn, e-mail, telefon eller center..."
+                                           @bind="_memberSearch"
+                                           @bind:event="oninput" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="memberStatusFilter" class="form-label">Medlemskabsstatus</label>
+                                    <select id="memberStatusFilter" class="form-select" @bind="_memberStatusFilter">
+                                        <option value="">Alle statusser</option>
+                                        <option value="Active">Active</option>
+                                        <option value="Paused">Paused</option>
+                                        <option value="Cancelled">Cancelled</option>
                                     </select>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card shadow-sm">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Navn</th>
+                                        <th>Kontakt</th>
+                                        <th>Hjemmecenter</th>
+                                        <th>Login-konto</th>
+                                        <th>Medlemskab</th>
+                                        <th class="text-end">Handlinger</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @if (FilteredMembers.Count == 0)
+                                    {
+                                        <tr>
+                                            <td colspan="6" class="text-center text-muted py-4">Ingen medlemmer matcher søgningen.</td>
+                                        </tr>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var member in FilteredMembers)
+                                        {
+                                            var linkedUser = _users.FirstOrDefault(u => u.MemberId == member.Id);
+                                            var isConfirmingDelete = _confirmDeleteMemberId == member.Id;
+
+                                            <tr>
+                                                <td>
+                                                    <div class="fw-semibold">@member.FullName</div>
+                                                    <div class="small text-muted">ID: <code>@member.Id</code></div>
+                                                </td>
+                                                <td class="small">
+                                                    <div>@member.Email</div>
+                                                    @if (!string.IsNullOrWhiteSpace(member.Phone))
+                                                    {
+                                                        <div class="text-muted">Tlf: @member.Phone</div>
+                                                    }
+                                                </td>
+                                                <td>@(string.IsNullOrWhiteSpace(member.HomeCenter) ? "-" : member.HomeCenter)</td>
+                                                <td>
+                                                    @if (linkedUser is not null)
+                                                    {
+                                                        <span class="badge bg-info text-dark">@linkedUser.Email</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="badge bg-light text-muted border">Intet login</span>
+                                                    }
+                                                </td>
+                                                <td style="min-width: 155px;">
+                                                    <select class="form-select form-select-sm @GetStatusSelectClass(member.Membership.Status)"
+                                                            value="@member.Membership.Status"
+                                                            disabled="@_isBusy"
+                                                            @onchange="e => ChangeMembershipStatusAsync(member, e)">
+                                                        <option value="@MembershipStatus.Active">Active</option>
+                                                        <option value="@MembershipStatus.Paused">Paused</option>
+                                                        <option value="@MembershipStatus.Cancelled">Cancelled</option>
+                                                    </select>
+                                                </td>
+                                                <td class="text-end text-nowrap">
+                                                    @if (isConfirmingDelete)
+                                                    {
+                                                        <span class="small text-danger me-2">Slet medlem & bookinger?</span>
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-danger me-1"
+                                                                disabled="@_isBusy"
+                                                                @onclick="() => DeleteMemberAsync(member)">
+                                                            Bekræft
+                                                        </button>
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-outline-secondary"
+                                                                disabled="@_isBusy"
+                                                                @onclick="() => _confirmDeleteMemberId = null">
+                                                            Annullér
+                                                        </button>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-outline-primary me-1"
+                                                                disabled="@_isBusy"
+                                                                @onclick="() => StartEditMember(member)">
+                                                            Redigér
+                                                        </button>
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-outline-danger"
+                                                                disabled="@_isBusy"
+                                                                @onclick="() => _confirmDeleteMemberId = member.Id">
+                                                            Slet
+                                                        </button>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
+
+                <!-- FANE 3: BRUGERKONTI -->
+                @if (_activeTab == "users")
+                {
+                    <div class="card shadow-sm mb-3">
+                        <div class="card-body">
+                            <div class="row g-3">
                                 <div class="col-md-6">
-                                    <label class="form-label">Rolle i AuthService</label>
-                                    <select class="form-select" @bind="userRole">
+                                    <label for="userSearch" class="form-label">Søg brugerkonto</label>
+                                    <input id="userSearch"
+                                           class="form-control"
+                                           placeholder="Søg på e-mail..."
+                                           @bind="_userSearch"
+                                           @bind:event="oninput" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="userRoleFilter" class="form-label">Rolle</label>
+                                    <select id="userRoleFilter" class="form-select" @bind="_userRoleFilter">
+                                        <option value="">Alle roller</option>
                                         <option value="Member">Member</option>
                                         <option value="Trainer">Trainer</option>
                                         <option value="Admin">Admin</option>
                                     </select>
                                 </div>
                             </div>
-                            <div class="mb-3">
-                                <label class="form-label">Adgangskode</label>
-                                <input type="text" class="form-control" @bind="userPassword" placeholder="medlem1234" />
-                            </div>
-
-                            @if (!string.IsNullOrWhiteSpace(memberStatus))
-                            {
-                                <div class="alert @(memberIsError ? "alert-danger" : "alert-success") py-2">
-                                    @memberStatus
-                                </div>
-                            }
-
-                            <button class="btn btn-success w-100" @onclick="CreateMemberAndUserAsync" disabled="@isBusy">
-                                Opret medlem & brugerlogin
-                            </button>
                         </div>
                     </div>
-                </div>
-            </div>
 
-            <!-- KORT 3: EKSISTERENDE HOLD (SLET TESTHOLD) -->
-            <div class="card shadow-sm">
-                <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center">
-                    <h5 class="mb-0">3. Eksisterende hold i ClassService (fjern testhold)</h5>
-                    <button class="btn btn-sm btn-light" @onclick="LoadClassesAsync" disabled="@isBusy">Opdatér liste</button>
-                </div>
-                <div class="card-body">
-                    @if (!string.IsNullOrWhiteSpace(deleteStatus))
-                    {
-                        <div class="alert @(deleteIsError ? "alert-danger" : "alert-success") py-2">
-                            @deleteStatus
-                        </div>
-                    }
-
-                    @if (existingClasses.Count == 0)
-                    {
-                        <p class="text-muted mb-0">Ingen hold fundet i databasen.</p>
-                    }
-                    else
-                    {
+                    <div class="card shadow-sm">
                         <div class="table-responsive">
-                            <table class="table table-sm align-middle mb-0">
+                            <table class="table table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
-                                        <th>Hold</th>
-                                        <th>Center</th>
-                                        <th>Træner</th>
-                                        <th>Starttid</th>
-                                        <th class="text-end">Handling</th>
+                                        <th>E-mail</th>
+                                        <th>Rolle</th>
+                                        <th>Tilknyttet medlemsprofil</th>
+                                        <th>Oprettet</th>
+                                        <th class="text-end">Handlinger</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @foreach (var item in existingClasses)
+                                    @if (FilteredUsers.Count == 0)
                                     {
                                         <tr>
-                                            <td><strong>@item.Name</strong></td>
-                                            <td>@item.Center</td>
-                                            <td>@item.TrainerName</td>
-                                            <td>@item.TimeSlot?.Start.ToLocalTime().ToString("dd-MM-yyyy HH:mm")</td>
-                                            <td class="text-end">
-                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteClassAsync(item.Id, item.Name)" disabled="@isBusy">
-                                                    Slet
-                                                </button>
-                                            </td>
+                                            <td colspan="5" class="text-center text-muted py-4">Ingen brugerkonti matcher søgningen.</td>
                                         </tr>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var user in FilteredUsers)
+                                        {
+                                            var linkedMember = string.IsNullOrWhiteSpace(user.MemberId)
+                                                ? null
+                                                : _members.FirstOrDefault(m => m.Id == user.MemberId);
+                                            var isCurrentUser = string.Equals(
+                                                user.Email,
+                                                AuthStateProvider.CurrentUser?.Email,
+                                                StringComparison.OrdinalIgnoreCase);
+                                            var isConfirmingDelete = _confirmDeleteUserId == user.Id;
+
+                                            <tr>
+                                                <td>
+                                                    <span class="fw-semibold">@user.Email</span>
+                                                    @if (isCurrentUser)
+                                                    {
+                                                        <span class="badge bg-secondary ms-2">Dig</span>
+                                                    }
+                                                </td>
+                                                <td>
+                                                    <span class="badge @GetRoleBadgeClass(user.Role)">@user.Role</span>
+                                                </td>
+                                                <td class="small">
+                                                    @if (linkedMember is not null)
+                                                    {
+                                                        <span>@linkedMember.FullName (<code>@linkedMember.Id</code>)</span>
+                                                    }
+                                                    else if (!string.IsNullOrWhiteSpace(user.MemberId))
+                                                    {
+                                                        <span class="text-warning">Ukendt MemberId: <code>@user.MemberId</code></span>
+                                                    }
+                                                    else
+                                                    {
+                                                        <span class="text-muted">Ingen (personalekonto)</span>
+                                                    }
+                                                </td>
+                                                <td class="small text-muted">
+                                                    @user.CreatedAt.ToLocalTime().ToString("dd-MM-yyyy HH:mm")
+                                                </td>
+                                                <td class="text-end text-nowrap">
+                                                    @if (isCurrentUser)
+                                                    {
+                                                        <span class="small text-muted">Kan ikke slette egen konto</span>
+                                                    }
+                                                    else if (isConfirmingDelete)
+                                                    {
+                                                        <span class="small text-danger me-2">Slet login?</span>
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-danger me-1"
+                                                                disabled="@_isBusy"
+                                                                @onclick="() => DeleteUserAsync(user)">
+                                                            Bekræft
+                                                        </button>
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-outline-secondary"
+                                                                disabled="@_isBusy"
+                                                                @onclick="() => _confirmDeleteUserId = null">
+                                                            Annullér
+                                                        </button>
+                                                    }
+                                                    else
+                                                    {
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-outline-danger"
+                                                                disabled="@_isBusy"
+                                                                @onclick="() => _confirmDeleteUserId = user.Id">
+                                                            Slet konto
+                                                        </button>
+                                                    }
+                                                </td>
+                                            </tr>
+                                        }
                                     }
                                 </tbody>
                             </table>
                         </div>
-                    }
-                </div>
-            </div>
-        }
-    </Authorized>
-    <NotAuthorized>
-        <div class="alert alert-warning mt-3">
-            Log venligst ind som Admin for at tilgå administrationspanelet.
-        </div>
-    </NotAuthorized>
-</AuthorizeView>
+                    </div>
+                }
+
+                <!-- FANE 4: HOLD -->
+                @if (_activeTab == "classes")
+                {
+                    <div class="row g-4">
+                        <div class="col-lg-5">
+                            <div class="card shadow-sm">
+                                <div class="card-header bg-white">
+                                    <h2 class="h5 mb-0">Opret nyt hold</h2>
+                                </div>
+                                <div class="card-body">
+                                    <EditForm Model="_createClassForm" OnValidSubmit="CreateClassAsync">
+                                        <div class="mb-3">
+                                            <label class="form-label">Holdnavn *</label>
+                                            <input class="form-control" placeholder="F.eks. Spinning" @bind="_createClassForm.Name" required />
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label">Beskrivelse</label>
+                                            <input class="form-control" placeholder="F.eks. Høj puls og god energi" @bind="_createClassForm.Description" />
+                                        </div>
+                                        <div class="row g-2 mb-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label">Center *</label>
+                                                <select class="form-select" @bind="_createClassForm.Center">
+                                                    @foreach (var center in Centers)
+                                                    {
+                                                        <option value="@center">@center</option>
+                                                    }
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label">Sal / Lokale</label>
+                                                <input class="form-control" placeholder="Sal 1" @bind="_createClassForm.Room" />
+                                            </div>
+                                        </div>
+                                        <div class="row g-2 mb-3">
+                                            <div class="col-md-8">
+                                                <label class="form-label">Træner</label>
+                                                <input class="form-control" placeholder="F.eks. Mette" @bind="_createClassForm.TrainerName" />
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label">Kapacitet *</label>
+                                                <input type="number" min="1" max="200" class="form-control" @bind="_createClassForm.Capacity" required />
+                                            </div>
+                                        </div>
+                                        <div class="row g-2 mb-4">
+                                            <div class="col-md-6">
+                                                <label class="form-label">Starttidspunkt *</label>
+                                                <input type="datetime-local" class="form-control" @bind="_createClassForm.StartLocal" required />
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label">Sluttidspunkt *</label>
+                                                <input type="datetime-local" class="form-control" @bind="_createClassForm.EndLocal" required />
+                                            </div>
+                                        </div>
+                                        <button type="submit" class="btn btn-primary w-100" disabled="@_isBusy">
+                                            Opret hold
+                                        </button>
+                                    </EditForm>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-lg-7">
+                            <div class="card shadow-sm">
+                                <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                                    <h2 class="h5 mb-0">Kommende hold i ClassService</h2>
+                                    <span class="badge bg-secondary">@_classes.Count</span>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Hold</th>
+                                                <th>Center</th>
+                                                <th>Træner</th>
+                                                <th>Starttid</th>
+                                                <th class="text-end">Handling</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @if (_classes.Count == 0)
+                                            {
+                                                <tr>
+                                                    <td colspan="5" class="text-center text-muted py-4">Ingen kommende hold fundet.</td>
+                                                </tr>
+                                            }
+                                            else
+                                            {
+                                                @foreach (var item in _classes)
+                                                {
+                                                    var isConfirmingDelete = _confirmDeleteClassId == item.Id;
+
+                                                    <tr>
+                                                        <td>
+                                                            <div class="fw-semibold">@item.Name</div>
+                                                            <div class="small text-muted">Kapacitet: @item.Capacity</div>
+                                                        </td>
+                                                        <td>@item.Center</td>
+                                                        <td>@(string.IsNullOrWhiteSpace(item.TrainerName) ? "-" : item.TrainerName)</td>
+                                                        <td class="small">@item.TimeSlot.Start.ToLocalTime().ToString("dd-MM-yyyy HH:mm")</td>
+                                                        <td class="text-end text-nowrap">
+                                                            @if (isConfirmingDelete)
+                                                            {
+                                                                <button type="button"
+                                                                        class="btn btn-sm btn-danger me-1"
+                                                                        disabled="@_isBusy"
+                                                                        @onclick="() => DeleteClassAsync(item)">
+                                                                    Bekræft
+                                                                </button>
+                                                                <button type="button"
+                                                                        class="btn btn-sm btn-outline-secondary"
+                                                                        disabled="@_isBusy"
+                                                                        @onclick="() => _confirmDeleteClassId = null">
+                                                                    Annullér
+                                                                </button>
+                                                            }
+                                                            else
+                                                            {
+                                                                <button type="button"
+                                                                        class="btn btn-sm btn-outline-danger"
+                                                                        disabled="@_isBusy"
+                                                                        @onclick="() => _confirmDeleteClassId = item.Id">
+                                                                    Slet
+                                                                </button>
+                                                            }
+                                                        </td>
+                                                    </tr>
+                                                }
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+        </Authorized>
+    </AuthorizeView>
+</div>
 
 @code {
-    private readonly string[] centers = new[] { "Aarhus C", "Viby J", "Aarhus N", "Risskov", "Højbjerg", "Brabrand" };
+    private static readonly string[] Centers =
+    [
+        "Aarhus C",
+        "Viby J",
+        "Aalborg",
+        "Odense",
+        "København K",
+        "Silkeborg"
+    ];
 
-    // Hold-felter
-    private string className = "Spinning";
-    private string classDescription = "Høj puls og god energi";
-    private string classCenter = "Aarhus C";
-    private string classRoom = "Sal 1";
-    private string trainerName = "Mette";
-    private int capacity = 10;
-    private DateTime classStartLocal = DateTime.Now.Date.AddDays(1).AddHours(10);
-    private DateTime classEndLocal = DateTime.Now.Date.AddDays(1).AddHours(11);
+    private string _activeTab = "create";
+    private List<Member> _members = [];
+    private List<User> _users = [];
+    private List<FitnessClass> _classes = [];
 
-    // Medlem- og bruger-felter
-    private string firstName = "Simon";
-    private string lastName = "Test";
-    private string memberEmail = "medlem@fitlife.dk";
-    private string memberPhone = "12345678";
-    private string homeCenter = "Aarhus C";
-    private string userRole = "Member";
-    private string userPassword = "medlem1234";
+    private CreateUserFormModel _createUserForm = new();
+    private Member? _editingMember;
+    private EditMemberFormModel _editMemberForm = new();
+    private CreateClassFormModel _createClassForm = new();
 
-    // UI-tilstand
-    private bool isBusy;
-    private bool isSeeding;
-    private string? globalBanner;
-    private bool globalIsError;
-    private string? classStatus;
-    private bool classIsError;
-    private string? memberStatus;
-    private bool memberIsError;
-    private string? deleteStatus;
-    private bool deleteIsError;
-    private List<AdminClassDto> existingClasses = new();
+    private string _memberSearch = string.Empty;
+    private string _memberStatusFilter = string.Empty;
+    private string _userSearch = string.Empty;
+    private string _userRoleFilter = string.Empty;
+
+    private string? _confirmDeleteMemberId;
+    private string? _confirmDeleteUserId;
+    private string? _confirmDeleteClassId;
+
+    private bool _isLoading;
+    private bool _isSubmitting;
+    private bool _isBusy;
+    private string? _feedbackMessage;
+    private bool _feedbackIsError;
+
+    private IReadOnlyList<Member> FilteredMembers =>
+        _members
+            .Where(m => string.IsNullOrWhiteSpace(_memberStatusFilter)
+                        || string.Equals(m.Membership.Status.ToString(), _memberStatusFilter, StringComparison.OrdinalIgnoreCase))
+            .Where(m => string.IsNullOrWhiteSpace(_memberSearch)
+                        || m.FullName.Contains(_memberSearch.Trim(), StringComparison.OrdinalIgnoreCase)
+                        || m.Email.Contains(_memberSearch.Trim(), StringComparison.OrdinalIgnoreCase)
+                        || (!string.IsNullOrWhiteSpace(m.Phone) && m.Phone.Contains(_memberSearch.Trim(), StringComparison.OrdinalIgnoreCase))
+                        || (!string.IsNullOrWhiteSpace(m.HomeCenter) && m.HomeCenter.Contains(_memberSearch.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(m => m.FullName)
+            .ToList();
+
+    private IReadOnlyList<User> FilteredUsers =>
+        _users
+            .Where(u => string.IsNullOrWhiteSpace(_userRoleFilter)
+                        || string.Equals(u.Role.ToString(), _userRoleFilter, StringComparison.OrdinalIgnoreCase))
+            .Where(u => string.IsNullOrWhiteSpace(_userSearch)
+                        || u.Email.Contains(_userSearch.Trim(), StringComparison.OrdinalIgnoreCase))
+            .OrderBy(u => u.Email)
+            .ToList();
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadClassesAsync();
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (authState.User.Identity?.IsAuthenticated == true && IsAdmin(authState.User))
+        {
+            await LoadAdminDataAsync();
+        }
     }
 
     private static bool IsAdmin(ClaimsPrincipal user) =>
         user.IsInRole("Admin") ||
         user.HasClaim(c => (c.Type == "role" || c.Type == ClaimTypes.Role) && c.Value == "Admin");
 
-    private string GetEndpoint(string key) =>
-        (Config[$"ServiceEndpoints:{key}"] ?? "http://localhost:8080").TrimEnd('/');
-
-    private async Task LoadClassesAsync()
+    private async Task LoadAdminDataAsync()
     {
+        _isLoading = true;
         try
         {
-            var client = HttpClientFactory.CreateClient("AdminApi");
-            var result = await client.GetFromJsonAsync<List<AdminClassDto>>($"{GetEndpoint("ClassService")}/api/classes");
-            if (result != null)
-            {
-                existingClasses = result;
-            }
-        }
-        catch
-        {
-            // Ignorér hvis bruger ikke er logget ind endnu
-        }
-    }
+            var membersTask = MemberClient.GetMembersAsync();
+            var usersTask = AuthClient.GetUsersAsync();
+            var classesTask = ClassClient.GetClassesAsync();
+            await Task.WhenAll(membersTask, usersTask, classesTask);
 
-    private async Task DeleteClassAsync(string id, string name)
-    {
-        isBusy = true;
-        deleteStatus = null;
-        try
-        {
-            var client = HttpClientFactory.CreateClient("AdminApi");
-            var response = await client.DeleteAsync($"{GetEndpoint("ClassService")}/api/classes/{id}");
-            if (response.IsSuccessStatusCode)
-            {
-                deleteIsError = false;
-                deleteStatus = $"Holdet '{name}' blev slettet.";
-                await LoadClassesAsync();
-            }
-            else
-            {
-                var err = await response.Content.ReadAsStringAsync();
-                deleteIsError = true;
-                deleteStatus = $"Kunne ikke slette hold ({(int)response.StatusCode}): {err}";
-            }
+            _members = membersTask.Result.ToList();
+            _users = usersTask.Result.ToList();
+            _classes = classesTask.Result.OrderBy(c => c.TimeSlot.Start).ToList();
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
-            deleteIsError = true;
-            deleteStatus = $"Netværksfejl: {ex.Message}";
+            ShowFeedback($"Kunne ikke hente data: {ex.Message}", isError: true);
+        }
+        catch (HttpRequestException)
+        {
+            ShowFeedback("Netværksfejl ved hentning af data fra backend-services.", isError: true);
         }
         finally
         {
-            isBusy = false;
+            _isLoading = false;
         }
     }
 
-    private async Task SeedStandardTestData()
+    private async Task CreateUserAsync()
     {
-        isSeeding = true;
-        globalBanner = null;
+        _feedbackMessage = null;
+
+        if (string.IsNullOrWhiteSpace(_createUserForm.Email) || string.IsNullOrWhiteSpace(_createUserForm.Password))
+        {
+            ShowFeedback("E-mail og adgangskode skal udfyldes.", isError: true);
+            return;
+        }
+
+        if (_createUserForm.Password.Length < 8)
+        {
+            ShowFeedback("Adgangskoden skal være mindst 8 tegn.", isError: true);
+            return;
+        }
+
+        if (_createUserForm.Role == Role.Member &&
+            (string.IsNullOrWhiteSpace(_createUserForm.FirstName) || string.IsNullOrWhiteSpace(_createUserForm.LastName)))
+        {
+            ShowFeedback("Fornavn og efternavn skal udfyldes for et medlem.", isError: true);
+            return;
+        }
+
+        _isSubmitting = true;
+        Member? createdMember = null;
+
         try
         {
-            className = "Spinning";
-            classDescription = "Høj puls og god energi";
-            classCenter = "Aarhus C";
-            classRoom = "Sal 1";
-            trainerName = "Mette";
-            capacity = 10;
-            classStartLocal = DateTime.Now.Date.AddDays(1).AddHours(10);
-            classEndLocal = DateTime.Now.Date.AddDays(1).AddHours(11);
+            string? memberId = null;
 
-            firstName = "Simon";
-            lastName = "Test";
-            memberEmail = "medlem@fitlife.dk";
-            memberPhone = "12345678";
-            homeCenter = "Aarhus C";
-            userRole = "Member";
-            userPassword = "medlem1234";
-
-            var classOk = await CreateClassInternalAsync();
-            var memberOk = await CreateMemberAndUserInternalAsync();
-
-            if (classOk && memberOk)
+            if (_createUserForm.Role == Role.Member)
             {
-                globalIsError = false;
-                globalBanner = "Standard testdata er oprettet! Du kan nu logge ud og logge ind med medlem@fitlife.dk / medlem1234.";
+                createdMember = await MemberClient.CreateMemberAsync(new CreateMemberRequest(
+                    _createUserForm.FirstName.Trim(),
+                    _createUserForm.LastName.Trim(),
+                    _createUserForm.Email.Trim(),
+                    string.IsNullOrWhiteSpace(_createUserForm.Phone) ? null : _createUserForm.Phone.Trim(),
+                    string.IsNullOrWhiteSpace(_createUserForm.HomeCenter) ? null : _createUserForm.HomeCenter));
+
+                memberId = createdMember.Id;
             }
-            else
+
+            await AuthClient.CreateUserAsync(new CreateUserRequest(
+                _createUserForm.Email.Trim(),
+                _createUserForm.Password,
+                _createUserForm.Role,
+                memberId));
+
+            var createdEmail = _createUserForm.Email.Trim();
+            var createdRole = _createUserForm.Role;
+            ResetCreateUserForm();
+            await LoadAdminDataAsync();
+
+            ShowFeedback($"Brugeren {createdEmail} er oprettet med rollen {createdRole}.", isError: false);
+        }
+        catch (ApiException ex)
+        {
+            if (createdMember is not null)
             {
-                globalIsError = true;
-                globalBanner = "Et eller flere kald fejlede — se detaljerne under de to kort herunder.";
+                try
+                {
+                    await MemberClient.DeleteMemberAsync(createdMember.Id);
+                }
+                catch
+                {
+                    // Ignorér oprydningsfejl ved rollback
+                }
             }
+
+            ShowFeedback($"Oprettelse fejlede: {ex.Message}", isError: true);
+        }
+        catch (HttpRequestException)
+        {
+            ShowFeedback("Kunne ikke oprette forbindelse til backend-services.", isError: true);
         }
         finally
         {
-            isSeeding = false;
+            _isSubmitting = false;
+        }
+    }
+
+    private void ResetCreateUserForm()
+    {
+        var currentRole = _createUserForm.Role;
+        _createUserForm = new CreateUserFormModel { Role = currentRole };
+    }
+
+    private void StartEditMember(Member member)
+    {
+        _editingMember = member;
+        _editMemberForm = new EditMemberFormModel
+        {
+            FirstName = member.FirstName,
+            LastName = member.LastName,
+            Email = member.Email,
+            Phone = member.Phone ?? string.Empty,
+            HomeCenter = member.HomeCenter ?? string.Empty
+        };
+    }
+
+    private void CancelEditMember()
+    {
+        _editingMember = null;
+        _editMemberForm = new EditMemberFormModel();
+    }
+
+    private async Task SaveMemberEditAsync()
+    {
+        if (_editingMember is null) return;
+
+        _isBusy = true;
+        try
+        {
+            var updated = await MemberClient.UpdateMemberAsync(
+                _editingMember.Id,
+                new UpdateMemberRequest(
+                    _editMemberForm.FirstName.Trim(),
+                    _editMemberForm.LastName.Trim(),
+                    _editMemberForm.Email.Trim(),
+                    string.IsNullOrWhiteSpace(_editMemberForm.Phone) ? null : _editMemberForm.Phone.Trim(),
+                    string.IsNullOrWhiteSpace(_editMemberForm.HomeCenter) ? null : _editMemberForm.HomeCenter));
+
+            var idx = _members.FindIndex(m => m.Id == updated.Id);
+            if (idx >= 0) _members[idx] = updated;
+
+            CancelEditMember();
+            ShowFeedback($"Medlemsoplysninger for {updated.FullName} er opdateret.", isError: false);
+        }
+        catch (ApiException ex)
+        {
+            ShowFeedback($"Kunne ikke opdatere medlem: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ChangeMembershipStatusAsync(Member member, ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<MembershipStatus>(e.Value?.ToString(), out var newStatus) ||
+            newStatus == member.Membership.Status)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var updatedMembership = await MemberClient.UpdateMembershipStatusAsync(member.Id, newStatus);
+            var idx = _members.FindIndex(m => m.Id == member.Id);
+            if (idx >= 0)
+            {
+                _members[idx] = _members[idx] with { Membership = updatedMembership };
+            }
+
+            ShowFeedback($"Medlemskab for {member.FullName} er ændret til {newStatus}.", isError: false);
+        }
+        catch (ApiException ex)
+        {
+            ShowFeedback($"Kunne ikke ændre medlemskabsstatus: {ex.Message}", isError: true);
+            await LoadAdminDataAsync();
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task DeleteMemberAsync(Member member)
+    {
+        _isBusy = true;
+        try
+        {
+            await MemberClient.DeleteMemberAsync(member.Id);
+
+            var linkedUser = _users.FirstOrDefault(u => u.MemberId == member.Id);
+            if (linkedUser is not null)
+            {
+                try
+                {
+                    await AuthClient.DeleteUserAsync(linkedUser.Id);
+                }
+                catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+                {
+                    // Allerede fjernet
+                }
+            }
+
+            _confirmDeleteMemberId = null;
+            if (_editingMember?.Id == member.Id) CancelEditMember();
+            await LoadAdminDataAsync();
+
+            ShowFeedback($"Medlemmet {member.FullName} er slettet.", isError: false);
+        }
+        catch (ApiException ex)
+        {
+            ShowFeedback($"Kunne ikke slette medlem: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task DeleteUserAsync(User user)
+    {
+        _isBusy = true;
+        try
+        {
+            await AuthClient.DeleteUserAsync(user.Id);
+            _confirmDeleteUserId = null;
+            _users.RemoveAll(u => u.Id == user.Id);
+
+            ShowFeedback($"Brugerkontoen {user.Email} er slettet.", isError: false);
+        }
+        catch (ApiException ex)
+        {
+            ShowFeedback($"Kunne ikke slette brugerkonto: {ex.Message}", isError: true);
+        }
+        finally
+        {
+            _isBusy = false;
         }
     }
 
     private async Task CreateClassAsync()
     {
-        globalBanner = null;
-        await CreateClassInternalAsync();
-    }
+        if (string.IsNullOrWhiteSpace(_createClassForm.Name) || string.IsNullOrWhiteSpace(_createClassForm.Center))
+        {
+            ShowFeedback("Holdnavn og center skal udfyldes.", isError: true);
+            return;
+        }
 
-    private async Task<bool> CreateClassInternalAsync()
-    {
-        isBusy = true;
-        classStatus = null;
+        if (_createClassForm.EndLocal <= _createClassForm.StartLocal)
+        {
+            ShowFeedback("Sluttidspunkt skal ligge efter starttidspunkt.", isError: true);
+            return;
+        }
+
+        _isBusy = true;
         try
         {
-            var client = HttpClientFactory.CreateClient("AdminApi");
-            var startOffset = new DateTimeOffset(DateTime.SpecifyKind(classStartLocal, DateTimeKind.Local));
-            var endOffset = new DateTimeOffset(DateTime.SpecifyKind(classEndLocal, DateTimeKind.Local));
+            var startOffset = new DateTimeOffset(DateTime.SpecifyKind(_createClassForm.StartLocal, DateTimeKind.Local));
+            var endOffset = new DateTimeOffset(DateTime.SpecifyKind(_createClassForm.EndLocal, DateTimeKind.Local));
 
-            var payload = new
-            {
-                name = className,
-                description = classDescription,
-                center = classCenter,
-                room = classRoom,
-                trainerName = trainerName,
-                timeSlot = new { start = startOffset, end = endOffset },
-                capacity = capacity
-            };
+            var created = await ClassClient.CreateClassAsync(new CreateClassRequest(
+                _createClassForm.Name.Trim(),
+                string.IsNullOrWhiteSpace(_createClassForm.Description) ? null : _createClassForm.Description.Trim(),
+                _createClassForm.Center,
+                string.IsNullOrWhiteSpace(_createClassForm.Room) ? null : _createClassForm.Room.Trim(),
+                string.IsNullOrWhiteSpace(_createClassForm.TrainerName) ? null : _createClassForm.TrainerName.Trim(),
+                new TimeSlot(startOffset, endOffset),
+                _createClassForm.Capacity));
 
-            var response = await client.PostAsJsonAsync($"{GetEndpoint("ClassService")}/api/classes", payload);
-            if (response.IsSuccessStatusCode)
-            {
-                classIsError = false;
-                classStatus = $"Holdet '{className}' ({classCenter}) blev oprettet!";
-                await LoadClassesAsync();
-                return true;
-            }
+            _classes.Add(created);
+            _classes = _classes.OrderBy(c => c.TimeSlot.Start).ToList();
+            _createClassForm = new CreateClassFormModel();
 
-            var err = await response.Content.ReadAsStringAsync();
-            classIsError = true;
-            classStatus = $"Fejl ({(int)response.StatusCode}): {err}";
-            return false;
+            ShowFeedback($"Holdet '{created.Name}' ({created.Center}) er oprettet.", isError: false);
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
-            classIsError = true;
-            classStatus = $"Netværksfejl: {ex.Message}";
-            return false;
+            ShowFeedback($"Kunne ikke oprette hold: {ex.Message}", isError: true);
         }
         finally
         {
-            isBusy = false;
+            _isBusy = false;
         }
     }
 
-    private async Task CreateMemberAndUserAsync()
+    private async Task DeleteClassAsync(FitnessClass item)
     {
-        globalBanner = null;
-        await CreateMemberAndUserInternalAsync();
-    }
-
-    private async Task<bool> CreateMemberAndUserInternalAsync()
-    {
-        isBusy = true;
-        memberStatus = null;
+        _isBusy = true;
         try
         {
-            var client = HttpClientFactory.CreateClient("AdminApi");
-            string? createdMemberId = null;
+            await ClassClient.DeleteClassAsync(item.Id);
+            _confirmDeleteClassId = null;
+            _classes.RemoveAll(c => c.Id == item.Id);
 
-            if (userRole == "Member")
-            {
-                var memberPayload = new
-                {
-                    firstName = firstName,
-                    lastName = lastName,
-                    email = memberEmail,
-                    phone = memberPhone,
-                    homeCenter = homeCenter
-                };
-
-                var memberResp = await client.PostAsJsonAsync($"{GetEndpoint("MemberService")}/api/members", memberPayload);
-                if (!memberResp.IsSuccessStatusCode)
-                {
-                    var err = await memberResp.Content.ReadAsStringAsync();
-                    memberIsError = true;
-                    memberStatus = $"Kunne ikke oprette medlem ({(int)memberResp.StatusCode}): {err}";
-                    return false;
-                }
-
-                var created = await memberResp.Content.ReadFromJsonAsync<MemberCreatedDto>();
-                createdMemberId = created?.Id;
-            }
-
-            var userPayload = new
-            {
-                email = memberEmail,
-                password = userPassword,
-                role = userRole,
-                memberId = createdMemberId
-            };
-
-            var userResp = await client.PostAsJsonAsync($"{GetEndpoint("AuthService")}/api/auth/users", userPayload);
-            if (userResp.IsSuccessStatusCode)
-            {
-                memberIsError = false;
-                memberStatus = createdMemberId != null
-                    ? $"Medlem (ID: {createdMemberId}) og login ({memberEmail}) er oprettet!"
-                    : $"Bruger ({memberEmail} - {userRole}) er oprettet!";
-                return true;
-            }
-
-            var userErr = await userResp.Content.ReadAsStringAsync();
-            memberIsError = true;
-            memberStatus = $"Medlem oprettet, men AuthService fejlede ({(int)userResp.StatusCode}): {userErr}";
-            return false;
+            ShowFeedback($"Holdet '{item.Name}' er slettet.", isError: false);
         }
-        catch (Exception ex)
+        catch (ApiException ex)
         {
-            memberIsError = true;
-            memberStatus = $"Netværksfejl: {ex.Message}";
-            return false;
+            ShowFeedback($"Kunne ikke slette hold: {ex.Message}", isError: true);
         }
         finally
         {
-            isBusy = false;
+            _isBusy = false;
         }
     }
 
-    private sealed class MemberCreatedDto
+    private void ShowFeedback(string message, bool isError)
     {
-        public string Id { get; set; } = string.Empty;
+        _feedbackMessage = message;
+        _feedbackIsError = isError;
     }
 
-    private sealed class AdminClassDto
+    private static string GetStatusSelectClass(MembershipStatus status) => status switch
     {
-        public string Id { get; set; } = string.Empty;
+        MembershipStatus.Active => "border-success text-success fw-semibold",
+        MembershipStatus.Paused => "border-warning text-dark",
+        MembershipStatus.Cancelled => "border-danger text-danger",
+        _ => string.Empty
+    };
+
+    private static string GetRoleBadgeClass(Role role) => role switch
+    {
+        Role.Admin => "bg-danger",
+        Role.Trainer => "bg-primary",
+        Role.Member => "bg-success",
+        _ => "bg-secondary"
+    };
+
+    private sealed class CreateUserFormModel
+    {
+        public Role Role { get; set; } = Role.Member;
+        public string FirstName { get; set; } = string.Empty;
+        public string LastName { get; set; } = string.Empty;
+        public string Phone { get; set; } = string.Empty;
+        public string HomeCenter { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+    }
+
+    private sealed class EditMemberFormModel
+    {
+        public string FirstName { get; set; } = string.Empty;
+        public string LastName { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string Phone { get; set; } = string.Empty;
+        public string HomeCenter { get; set; } = string.Empty;
+    }
+
+    private sealed class CreateClassFormModel
+    {
         public string Name { get; set; } = string.Empty;
-        public string Center { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string Center { get; set; } = "Aarhus C";
+        public string Room { get; set; } = string.Empty;
         public string TrainerName { get; set; } = string.Empty;
-        public AdminTimeSlotDto? TimeSlot { get; set; }
-    }
-
-    private sealed class AdminTimeSlotDto
-    {
-        public DateTimeOffset Start { get; set; }
-        public DateTimeOffset End { get; set; }
+        public int Capacity { get; set; } = 15;
+        public DateTime StartLocal { get; set; } = DateTime.Now.Date.AddDays(1).AddHours(10);
+        public DateTime EndLocal { get; set; } = DateTime.Now.Date.AddDays(1).AddHours(11);
     }
 }

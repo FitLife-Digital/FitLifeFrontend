@@ -7,7 +7,9 @@ public interface IAuthClient
 {
     Task<TokenResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
     Task<User> GetMeAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<User>> GetUsersAsync(CancellationToken ct = default);
     Task<User> CreateUserAsync(CreateUserRequest request, CancellationToken ct = default);
+    Task DeleteUserAsync(string userId, CancellationToken ct = default);
 }
 
 public class AuthClient(HttpClient httpClient) : ServiceClientBase(httpClient), IAuthClient
@@ -26,11 +28,24 @@ public class AuthClient(HttpClient httpClient) : ServiceClientBase(httpClient), 
         return (await response.Content.ReadFromJsonAsync<User>(JsonOptions, ct))!;
     }
 
+    public async Task<IReadOnlyList<User>> GetUsersAsync(CancellationToken ct = default)
+    {
+        var response = await Http.GetAsync("api/auth/users", ct);
+        await EnsureSuccessAsync(response, ct);
+        return await response.Content.ReadFromJsonAsync<List<User>>(JsonOptions, ct) ?? [];
+    }
+
     public async Task<User> CreateUserAsync(CreateUserRequest request, CancellationToken ct = default)
     {
         var response = await Http.PostAsJsonAsync("api/auth/users", request, JsonOptions, ct);
         await EnsureSuccessAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<User>(JsonOptions, ct))!;
+    }
+
+    public async Task DeleteUserAsync(string userId, CancellationToken ct = default)
+    {
+        var response = await Http.DeleteAsync($"api/auth/users/{Uri.EscapeDataString(userId)}", ct);
+        await EnsureSuccessAsync(response, ct);
     }
 }
 
@@ -40,6 +55,10 @@ public interface IMemberClient
     Task<Member> GetMemberAsync(string memberId, CancellationToken ct = default);
     Task<Membership> GetMembershipAsync(string memberId, CancellationToken ct = default);
     Task<IReadOnlyList<Member>> GetMembersAsync(CancellationToken ct = default);
+    Task<Member> CreateMemberAsync(CreateMemberRequest request, CancellationToken ct = default);
+    Task<Member> UpdateMemberAsync(string memberId, UpdateMemberRequest request, CancellationToken ct = default);
+    Task<Membership> UpdateMembershipStatusAsync(string memberId, MembershipStatus status, CancellationToken ct = default);
+    Task DeleteMemberAsync(string memberId, CancellationToken ct = default);
 }
 
 public class MemberClient(HttpClient httpClient) : ServiceClientBase(httpClient), IMemberClient
@@ -53,14 +72,14 @@ public class MemberClient(HttpClient httpClient) : ServiceClientBase(httpClient)
 
     public async Task<Member> GetMemberAsync(string memberId, CancellationToken ct = default)
     {
-        var response = await Http.GetAsync($"api/members/{memberId}", ct);
+        var response = await Http.GetAsync($"api/members/{Uri.EscapeDataString(memberId)}", ct);
         await EnsureSuccessAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<Member>(JsonOptions, ct))!;
     }
 
     public async Task<Membership> GetMembershipAsync(string memberId, CancellationToken ct = default)
     {
-        var response = await Http.GetAsync($"api/members/{memberId}/membership", ct);
+        var response = await Http.GetAsync($"api/members/{Uri.EscapeDataString(memberId)}/membership", ct);
         await EnsureSuccessAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<Membership>(JsonOptions, ct))!;
     }
@@ -70,6 +89,37 @@ public class MemberClient(HttpClient httpClient) : ServiceClientBase(httpClient)
         var response = await Http.GetAsync("api/members", ct);
         await EnsureSuccessAsync(response, ct);
         return await response.Content.ReadFromJsonAsync<List<Member>>(JsonOptions, ct) ?? [];
+    }
+
+    public async Task<Member> CreateMemberAsync(CreateMemberRequest request, CancellationToken ct = default)
+    {
+        var response = await Http.PostAsJsonAsync("api/members", request, JsonOptions, ct);
+        await EnsureSuccessAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<Member>(JsonOptions, ct))!;
+    }
+
+    public async Task<Member> UpdateMemberAsync(string memberId, UpdateMemberRequest request, CancellationToken ct = default)
+    {
+        var response = await Http.PutAsJsonAsync($"api/members/{Uri.EscapeDataString(memberId)}", request, JsonOptions, ct);
+        await EnsureSuccessAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<Member>(JsonOptions, ct))!;
+    }
+
+    public async Task<Membership> UpdateMembershipStatusAsync(string memberId, MembershipStatus status, CancellationToken ct = default)
+    {
+        var response = await Http.PatchAsJsonAsync(
+            $"api/members/{Uri.EscapeDataString(memberId)}/membership",
+            new UpdateMembershipStatusRequest(status),
+            JsonOptions,
+            ct);
+        await EnsureSuccessAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<Membership>(JsonOptions, ct))!;
+    }
+
+    public async Task DeleteMemberAsync(string memberId, CancellationToken ct = default)
+    {
+        var response = await Http.DeleteAsync($"api/members/{Uri.EscapeDataString(memberId)}", ct);
+        await EnsureSuccessAsync(response, ct);
     }
 }
 
@@ -82,6 +132,8 @@ public interface IClassClient
         CancellationToken ct = default);
 
     Task<FitnessClass> GetClassAsync(string classId, CancellationToken ct = default);
+    Task<FitnessClass> CreateClassAsync(CreateClassRequest request, CancellationToken ct = default);
+    Task DeleteClassAsync(string classId, CancellationToken ct = default);
 }
 
 public class ClassClient(HttpClient httpClient) : ServiceClientBase(httpClient), IClassClient
@@ -111,9 +163,22 @@ public class ClassClient(HttpClient httpClient) : ServiceClientBase(httpClient),
 
     public async Task<FitnessClass> GetClassAsync(string classId, CancellationToken ct = default)
     {
-        var response = await Http.GetAsync($"api/classes/{classId}", ct);
+        var response = await Http.GetAsync($"api/classes/{Uri.EscapeDataString(classId)}", ct);
         await EnsureSuccessAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<FitnessClass>(JsonOptions, ct))!;
+    }
+
+    public async Task<FitnessClass> CreateClassAsync(CreateClassRequest request, CancellationToken ct = default)
+    {
+        var response = await Http.PostAsJsonAsync("api/classes", request, JsonOptions, ct);
+        await EnsureSuccessAsync(response, ct);
+        return (await response.Content.ReadFromJsonAsync<FitnessClass>(JsonOptions, ct))!;
+    }
+
+    public async Task DeleteClassAsync(string classId, CancellationToken ct = default)
+    {
+        var response = await Http.DeleteAsync($"api/classes/{Uri.EscapeDataString(classId)}", ct);
+        await EnsureSuccessAsync(response, ct);
     }
 }
 
@@ -130,7 +195,7 @@ public class BookingClient(HttpClient httpClient) : ServiceClientBase(httpClient
 {
     public async Task<Availability> GetAvailabilityAsync(string classId, CancellationToken ct = default)
     {
-        var response = await Http.GetAsync($"api/bookings/classes/{classId}/availability", ct);
+        var response = await Http.GetAsync($"api/bookings/classes/{Uri.EscapeDataString(classId)}/availability", ct);
         await EnsureSuccessAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<Availability>(JsonOptions, ct))!;
     }
@@ -166,7 +231,7 @@ public class BookingClient(HttpClient httpClient) : ServiceClientBase(httpClient
 
     public async Task<Booking> CancelBookingAsync(string bookingId, CancellationToken ct = default)
     {
-        var response = await Http.PostAsync($"api/bookings/{bookingId}/cancel", null, ct);
+        var response = await Http.PostAsync($"api/bookings/{Uri.EscapeDataString(bookingId)}/cancel", null, ct);
         await EnsureSuccessAsync(response, ct);
         return (await response.Content.ReadFromJsonAsync<Booking>(JsonOptions, ct))!;
     }

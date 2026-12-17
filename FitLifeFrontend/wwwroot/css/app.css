@@ -1,0 +1,384 @@
+:root {
+    --fl-canvas: #F6F4EF;
+    --fl-surface: #FFFFFF;
+    --fl-surface-subtle: #F5F0E7;
+    --fl-ink: #141414;
+    --fl-ink-muted: #57554E;
+    --fl-border: #E2DFD7;
+    --fl-primary: #156B45;
+    --fl-primary-hover: #005232;
+    --fl-primary-tint: #E6F4EC;
+    --fl-status-active-bg: #E6F4EC;
+    --fl-status-active-text: #156B45;
+    --fl-status-paused-bg: #FEF3C7;
+    --fl-status-paused-text: #92400E;
+    --fl-status-cancelled-bg: #FEE2E2;
+    --fl-status-cancelled-text: #991B1B;
+
+    /* Bootstrap 5 overrides */
+    --bs-body-bg: #F6F4EF;
+    --bs-body-color: #141414;
+    --bs-secondary-color: #57554E;
+    --bs-primary: #156B45;
+    --bs-primary-rgb: 21, 107, 69;
+    --bs-link-color: #156B45;
+    --bs-link-hover-color: #005232;
+    --bs-border-color: #E2DFD7;
+    --bs-border-radius: 6px;
+    --bs-border-radius-sm: 4px;
+    --bs-border-radius-lg: 6px;
+}
+
+html, body {
+    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--fl-canvas);
+    color: var(--fl-ink);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6 {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    letter-spacing: -0.02em;
+    color: var(--fl-ink);
+    font-weight: 700;
+}
+
+h1:focus {
+    outline: none;
+}
+
+.text-muted {
+    color: var(--fl-ink-muted) !important;
+}
+
+.tabular-nums, td, .badge {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Panels & cards: 1px hairline border, ingen drop shadows */
+.card {
+    background-color: var(--fl-surface);
+    border: 1px solid var(--fl-border) !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+}
+
+.shadow, .shadow-sm, .shadow-lg {
+    box-shadow: none !important;
+}
+
+.card-header {
+    background-color: var(--fl-surface-subtle) !important;
+    border-bottom: 1px solid var(--fl-border) !important;
+    padding: 0.75rem 1rem;
+    font-weight: 600;
+}
+
+.card-header.bg-primary {
+    background-color: var(--fl-primary) !important;
+    color: #FFFFFF !important;
+}
+
+.card.border-primary {
+    border-color: var(--fl-primary) !important;
+}
+
+/* Knapper */
+.btn {
+    border-radius: 6px;
+    font-weight: 500;
+    font-size: 0.8125rem;
+    transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+}
+
+.btn-primary {
+    background-color: var(--fl-primary);
+    border-color: var(--fl-primary);
+    color: #FFFFFF;
+}
+
+.btn-primary:hover, .btn-primary:active, .btn-primary:focus-visible {
+    background-color: var(--fl-primary-hover) !important;
+    border-color: var(--fl-primary-hover) !important;
+    color: #FFFFFF !important;
+}
+
+.btn-primary:disabled {
+    background-color: var(--fl-primary);
+    border-color: var(--fl-primary);
+    opacity: 0.6;
+}
+
+.btn-outline-primary {
+    color: var(--fl-primary);
+    border-color: var(--fl-primary);
+    background-color: var(--fl-surface);
+}
+
+.btn-outline-primary:hover {
+    background-color: var(--fl-primary-tint);
+    border-color: var(--fl-primary);
+    color: var(--fl-primary-hover);
+}
+
+.btn-outline-secondary {
+    color: var(--fl-ink);
+    border-color: var(--fl-border);
+    background-color: var(--fl-surface);
+}
+
+.btn-outline-secondary:hover {
+    background-color: var(--fl-surface-subtle);
+    border-color: var(--fl-border);
+    color: var(--fl-ink);
+}
+
+.btn:focus, .btn:active:focus, .form-control:focus, .form-select:focus, .form-check-input:focus {
+    box-shadow: 0 0 0 2px var(--fl-primary-tint) !important;
+    border-color: var(--fl-primary) !important;
+}
+
+.form-check-input:checked {
+    background-color: var(--fl-primary);
+    border-color: var(--fl-primary);
+}
+
+/* Inputs & dropdowns */
+.form-control, .form-select {
+    background-color: var(--fl-surface);
+    border: 1px solid var(--fl-border);
+    border-radius: 6px;
+    color: var(--fl-ink);
+    font-size: 0.875rem;
+}
+
+.form-control::placeholder {
+    color: var(--fl-ink-muted);
+    opacity: 0.8;
+}
+
+.form-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--fl-ink-muted);
+    margin-bottom: 0.3rem;
+}
+
+/* Faner i Admin.razor */
+.nav-tabs {
+    border-bottom: 1px solid var(--fl-border);
+    gap: 0.5rem;
+}
+
+.nav-tabs .nav-link {
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--fl-ink-muted);
+    font-weight: 500;
+    font-size: 0.875rem;
+    padding: 0.6rem 0.9rem;
+    background: transparent;
+}
+
+.nav-tabs .nav-link:hover {
+    color: var(--fl-ink);
+    border-bottom-color: var(--fl-border);
+}
+
+.nav-tabs .nav-link.active {
+    color: var(--fl-primary) !important;
+    background-color: transparent !important;
+    border-bottom: 2px solid var(--fl-primary) !important;
+    font-weight: 600;
+}
+
+/* Tabeller */
+.table {
+    --bs-table-bg: var(--fl-surface);
+    --bs-table-border-color: var(--fl-border);
+    --bs-table-hover-bg: var(--fl-surface-subtle);
+    color: var(--fl-ink);
+    font-size: 0.875rem;
+}
+
+.table thead th {
+    background-color: var(--fl-surface-subtle);
+    color: var(--fl-ink-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    border-bottom: 1px solid var(--fl-border);
+    padding: 0.65rem 0.85rem;
+}
+
+.table tbody td {
+    padding: 0.75rem 0.85rem;
+    border-bottom: 1px solid var(--fl-border);
+}
+
+/* Valgbare lister (f.eks. holdlisten i Trainer.razor) */
+.list-group-item {
+    background-color: var(--fl-surface);
+    border-color: var(--fl-border);
+    color: var(--fl-ink);
+}
+
+.list-group-item-action:hover {
+    background-color: var(--fl-surface-subtle);
+}
+
+.list-group-item.active {
+    background-color: var(--fl-primary-tint) !important;
+    border-color: var(--fl-border) !important;
+    box-shadow: inset 3px 0 0 0 var(--fl-primary) !important;
+    color: var(--fl-ink) !important;
+}
+
+.list-group-item.active .text-white-50 {
+    color: var(--fl-ink-muted) !important;
+}
+
+/* Semantiske badges */
+.badge {
+    border-radius: 9999px;
+    font-weight: 500;
+    padding: 0.3em 0.65em;
+}
+
+.badge.bg-success {
+    background-color: var(--fl-status-active-bg) !important;
+    color: var(--fl-status-active-text) !important;
+}
+
+.badge.bg-warning {
+    background-color: var(--fl-status-paused-bg) !important;
+    color: var(--fl-status-paused-text) !important;
+}
+
+.badge.bg-danger {
+    background-color: var(--fl-status-cancelled-bg) !important;
+    color: var(--fl-status-cancelled-text) !important;
+}
+
+.badge.bg-primary {
+    background-color: var(--fl-primary) !important;
+    color: #FFFFFF !important;
+}
+
+.badge.bg-info {
+    background-color: var(--fl-primary-tint) !important;
+    color: var(--fl-primary) !important;
+}
+
+.badge.bg-secondary {
+    background-color: var(--fl-surface-subtle) !important;
+    color: var(--fl-ink-muted) !important;
+    border: 1px solid var(--fl-border);
+}
+
+/* Alerts */
+.alert {
+    border-radius: 6px;
+    border-width: 1px;
+    font-size: 0.875rem;
+}
+
+.alert-success {
+    background-color: var(--fl-status-active-bg);
+    border-color: #B7E1C9;
+    color: var(--fl-status-active-text);
+}
+
+.alert-warning {
+    background-color: var(--fl-status-paused-bg);
+    border-color: #FDE68A;
+    color: var(--fl-status-paused-text);
+}
+
+.alert-danger {
+    background-color: var(--fl-status-cancelled-bg);
+    border-color: #FECACA;
+    color: var(--fl-status-cancelled-text);
+}
+
+code {
+    color: var(--fl-primary);
+    background-color: var(--fl-surface-subtle);
+    padding: 0.1rem 0.35rem;
+    border-radius: 4px;
+    font-size: 0.8em;
+}
+
+/* Blazor loading & error UI */
+.valid.modified:not([type=checkbox]) {
+    outline: 1px solid var(--fl-primary);
+}
+
+.invalid {
+    outline: 1px solid var(--fl-status-cancelled-text);
+}
+
+.validation-message {
+    color: var(--fl-status-cancelled-text);
+    font-size: 0.75rem;
+}
+
+#blazor-error-ui {
+    color-scheme: light only;
+    background: var(--fl-status-paused-bg);
+    border-top: 1px solid var(--fl-border);
+    color: var(--fl-ink);
+    bottom: 0;
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}
+
+.loading-progress {
+    position: relative;
+    display: block;
+    width: 8rem;
+    height: 8rem;
+    margin: 20vh auto 1rem auto;
+}
+
+.loading-progress circle {
+    fill: none;
+    stroke: var(--fl-border);
+    stroke-width: 0.6rem;
+    transform-origin: 50% 50%;
+    transform: rotate(-90deg);
+}
+
+.loading-progress circle:last-child {
+    stroke: var(--fl-primary);
+    stroke-dasharray: calc(3.141 * var(--blazor-load-percentage, 0%) * 0.8), 500%;
+    transition: stroke-dasharray 0.05s ease-in-out;
+}
+
+.loading-progress-text {
+    position: absolute;
+    text-align: center;
+    font-weight: 600;
+    color: var(--fl-ink);
+    inset: calc(20vh + 3.25rem) 0 auto 0.2rem;
+}
+
+.loading-progress-text:after {
+    content: var(--blazor-load-percentage-text, "Indlæser");
+}

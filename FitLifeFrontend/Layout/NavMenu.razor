@@ -1,0 +1,117 @@
+﻿@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using FitLifeFrontend.Auth
+@inject FitLifeAuthStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+
+<header class="fl-topbar">
+    <div class="fl-topbar-inner">
+        <div class="fl-topbar-left">
+            <a class="fl-brand" href="">
+                <span class="fl-brand-mark" aria-hidden="true"></span>
+                <span>FitLife Digital</span>
+            </a>
+
+            <nav aria-label="Hovednavigation" class="fl-nav-desktop">
+                <NavLink class="fl-nav-link" href="" Match="NavLinkMatch.All">
+                    Holdplan
+                </NavLink>
+                <AuthorizeView>
+                    <Authorized Context="navAuth">
+                        @if (navAuth.User.IsInRole("Member"))
+                        {
+                            <NavLink class="fl-nav-link" href="bookings">
+                                Mine bookinger
+                            </NavLink>
+                        }
+                        @if (navAuth.User.IsInRole("Trainer") || navAuth.User.IsInRole("Admin"))
+                        {
+                            <NavLink class="fl-nav-link" href="trainer">
+                                Træneroversigt
+                            </NavLink>
+                        }
+                        @if (IsAdmin(navAuth.User))
+                        {
+                            <NavLink class="fl-nav-link" href="admin">
+                                Administration
+                            </NavLink>
+                        }
+                    </Authorized>
+                </AuthorizeView>
+            </nav>
+        </div>
+
+        <div class="fl-topbar-right">
+            <AuthorizeView>
+                <Authorized Context="auth">
+                    @{
+                        var email = AuthStateProvider.CurrentUser?.Email ?? auth.User.Identity?.Name;
+                        var role = GetRoleLabel(auth.User);
+                    }
+                    <div class="fl-user-pill" title="@email">
+                        <span class="fl-user-dot" aria-hidden="true"></span>
+                        <span class="fl-user-text">@email · @role</span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LogoutAsync">
+                        Log ud
+                    </button>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="/login" class="btn btn-sm btn-primary">Log ind</a>
+                </NotAuthorized>
+            </AuthorizeView>
+
+            <button type="button"
+                    class="fl-mobile-toggle"
+                    aria-label="Åbn navigation"
+                    aria-expanded="@(!_collapseNavMenu)"
+                    @onclick="ToggleNavMenu">
+                ☰
+            </button>
+        </div>
+    </div>
+
+    @if (!_collapseNavMenu)
+    {
+        <nav aria-label="Mobilnavigation" class="fl-nav-mobile" @onclick="ToggleNavMenu">
+            <NavLink class="fl-mobile-link" href="" Match="NavLinkMatch.All">Holdplan</NavLink>
+            <AuthorizeView>
+                <Authorized Context="mobileAuth">
+                    @if (mobileAuth.User.IsInRole("Member"))
+                    {
+                        <NavLink class="fl-mobile-link" href="bookings">Mine bookinger</NavLink>
+                    }
+                    @if (mobileAuth.User.IsInRole("Trainer") || mobileAuth.User.IsInRole("Admin"))
+                    {
+                        <NavLink class="fl-mobile-link" href="trainer">Træneroversigt</NavLink>
+                    }
+                    @if (IsAdmin(mobileAuth.User))
+                    {
+                        <NavLink class="fl-mobile-link" href="admin">Administration</NavLink>
+                    }
+                </Authorized>
+            </AuthorizeView>
+        </nav>
+    }
+</header>
+
+@code {
+    private bool _collapseNavMenu = true;
+
+    private void ToggleNavMenu() => _collapseNavMenu = !_collapseNavMenu;
+
+    private static bool IsAdmin(ClaimsPrincipal user) =>
+        user.IsInRole("Admin") ||
+        user.HasClaim(c => (c.Type == "role" || c.Type == ClaimTypes.Role) && c.Value == "Admin");
+
+    private static string GetRoleLabel(ClaimsPrincipal user) =>
+        user.FindFirst(ClaimTypes.Role)?.Value
+        ?? user.FindFirst("role")?.Value
+        ?? "Bruger";
+
+    private async Task LogoutAsync()
+    {
+        await AuthStateProvider.MarkUserAsLoggedOutAsync();
+        Navigation.NavigateTo("/login");
+    }
+}

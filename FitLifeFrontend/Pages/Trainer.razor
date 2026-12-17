@@ -1,0 +1,817 @@
+@page "/trainer"
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
+@using FitLifeFrontend.Auth
+@using FitLifeFrontend.Clients
+@using FitLifeFrontend.Models
+@inject IClassClient ClassClient
+@inject IBookingClient BookingClient
+@inject IMemberClient MemberClient
+@inject IAuthClient AuthClient
+@inject FitLifeAuthStateProvider AuthStateProvider
+
+<PageTitle>Træneroversigt - FitLife Digital</PageTitle>
+
+<div class="container-fluid py-3">
+    <AuthorizeView>
+        <NotAuthorized>
+            <div class="alert alert-warning">
+                Du skal være logget ind som <strong>Trainer</strong> for at se denne side.
+                <a href="/login" class="alert-link ms-1">Gå til log ind</a>.
+            </div>
+        </NotAuthorized>
+        <Authorized Context="auth">
+            @if (!IsTrainerOrAdmin(auth.User))
+            {
+                <div class="alert alert-danger">
+                    Du skal have rollen <strong>Trainer</strong> eller <strong>Admin</strong> for at tilgå træneroversigten.
+                </div>
+            }
+            else
+            {
+                var currentEmail = GetCurrentUserEmail(auth.User);
+                var isAdmin = IsAdmin(auth.User);
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                    <div>
+                        <h1 class="h3 mb-1">Træneroversigt & Deltagerlister</h1>
+                        <p class="text-muted mb-0">Opret hold, administrér dine egne hold og se tilmeldte deltagere.</p>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button"
+                                class="btn btn-primary btn-sm"
+                                @onclick="ToggleCreateForm">
+                            @(_showCreateForm ? "Luk opret hold" : "+ Opret nyt hold")
+                        </button>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm"
+                                @onclick="LoadAllDataAsync"
+                                disabled="@_isLoading">
+                            @(_isLoading ? "Opdaterer..." : "Opdater hold og deltagere")
+                        </button>
+                    </div>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_feedbackMessage))
+                {
+                    <div class="alert @(_feedbackIsError ? "alert-danger" : "alert-success") alert-dismissible fade show" role="alert">
+                        @_feedbackMessage
+                        <button type="button" class="btn-close" aria-label="Luk" @onclick="() => _feedbackMessage = null"></button>
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(_loadError))
+                {
+                    <div class="alert alert-danger" role="alert">
+                        @_loadError
+                    </div>
+                }
+
+                <!-- OPRET NYT HOLD -->
+                @if (_showCreateForm)
+                {
+                    <div class="card border-primary shadow-sm mb-4">
+                        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                            <h2 class="h5 mb-0">Opret nyt hold</h2>
+                            <button type="button" class="btn-close" aria-label="Luk" @onclick="() => _showCreateForm = false"></button>
+                        </div>
+                        <div class="card-body">
+                            <EditForm Model="_createClassForm" OnValidSubmit="() => CreateClassAsync(auth.User)">
+                                <div class="row g-3">
+                                    <div class="col-md-4">
+                                        <label for="trainerClassName" class="form-label">Holdnavn *</label>
+                                        <input id="trainerClassName"
+                                               class="form-control"
+                                               placeholder="F.eks. Spinning"
+                                               @bind="_createClassForm.Name"
+                                               required />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="trainerClassCenter" class="form-label">Center *</label>
+                                        <select id="trainerClassCenter" class="form-select" @bind="_createClassForm.Center">
+                                            @foreach (var center in Centers)
+                                            {
+                                                <option value="@center">@center</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="trainerClassRoom" class="form-label">Sal / Lokale</label>
+                                        <input id="trainerClassRoom"
+                                               class="form-control"
+                                               placeholder="F.eks. Sal 1"
+                                               @bind="_createClassForm.Room" />
+                                    </div>
+
+                                    <div class="col-md-5">
+                                        <label for="trainerClassDescription" class="form-label">Beskrivelse</label>
+                                        <input id="trainerClassDescription"
+                                               class="form-control"
+                                               placeholder="F.eks. Høj puls og god energi"
+                                               @bind="_createClassForm.Description" />
+                                    </div>
+                                    <div class="col-md-5">
+                                        <label for="trainerAssignedSelect" class="form-label">Tildelt træner</label>
+                                        @if (isAdmin)
+                                        {
+                                            <select id="trainerAssignedSelect" class="form-select" @bind="_createClassForm.TrainerName">
+                                                <option value="">Ingen træner valgt</option>
+                                                @foreach (var trainer in _trainers)
+                                                {
+                                                    <option value="@trainer.Email">@trainer.Email</option>
+                                                }
+                                            </select>
+                                        }
+                                        else
+                                        {
+                                            <input id="trainerAssignedSelect"
+                                                   class="form-control bg-light"
+                                                   value="@currentEmail"
+                                                   readonly
+                                                   disabled />
+                                            <div class="form-text">Du bliver automatisk tilknyttet som træner på holdet.</div>
+                                        }
+                                    </div>
+                                    <div class="col-md-2">
+                                        <label for="trainerClassCapacity" class="form-label">Kapacitet *</label>
+                                        <input id="trainerClassCapacity"
+                                               type="number"
+                                               min="1"
+                                               max="200"
+                                               class="form-control"
+                                               @bind="_createClassForm.Capacity"
+                                               required />
+                                    </div>
+
+                                    <div class="col-md-4">
+                                        <label for="trainerClassStart" class="form-label">Starttidspunkt *</label>
+                                        <input id="trainerClassStart"
+                                               type="datetime-local"
+                                               class="form-control"
+                                               @bind="_createClassForm.StartLocal"
+                                               required />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="trainerClassEnd" class="form-label">Sluttidspunkt *</label>
+                                        <input id="trainerClassEnd"
+                                               type="datetime-local"
+                                               class="form-control"
+                                               @bind="_createClassForm.EndLocal"
+                                               required />
+                                    </div>
+                                    <div class="col-md-4 d-flex align-items-end justify-content-end gap-2">
+                                        <button type="button"
+                                                class="btn btn-outline-secondary"
+                                                disabled="@_isCreatingClass"
+                                                @onclick="() => _showCreateForm = false">
+                                            Annullér
+                                        </button>
+                                        <button type="submit"
+                                                class="btn btn-primary"
+                                                disabled="@_isCreatingClass">
+                                            @(_isCreatingClass ? "Opretter..." : "Opret hold")
+                                        </button>
+                                    </div>
+                                </div>
+                            </EditForm>
+                        </div>
+                    </div>
+                }
+
+                <!-- FILTER -->
+                <div class="card shadow-sm mb-4">
+                    <div class="card-body">
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-4">
+                                <label for="trainerCenterFilter" class="form-label">Center</label>
+                                <select id="trainerCenterFilter" class="form-select" @bind="_selectedCenter">
+                                    <option value="">Alle centre (@_classes.Count hold)</option>
+                                    @foreach (var center in AvailableCenters)
+                                    {
+                                        <option value="@center">@center</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="trainerNameFilter" class="form-label">Filtrér på træner</label>
+                                <input id="trainerNameFilter"
+                                       class="form-control"
+                                       placeholder="F.eks. traener@fitlife.dk"
+                                       disabled="@_onlyMyClasses"
+                                       @bind="_trainerFilter"
+                                       @bind:event="oninput" />
+                            </div>
+                            <div class="col-md-4">
+                                <div class="form-check mb-1">
+                                    <input id="trainerOnlyMine"
+                                           class="form-check-input"
+                                           type="checkbox"
+                                           @bind="_onlyMyClasses" />
+                                    <label class="form-check-label" for="trainerOnlyMine">
+                                        Vis kun mine hold
+                                    </label>
+                                </div>
+                                <div class="form-check mb-1">
+                                    <input id="trainerOnlyUpcoming"
+                                           class="form-check-input"
+                                           type="checkbox"
+                                           checked="@_onlyUpcoming"
+                                           @onchange="OnOnlyUpcomingChanged" />
+                                    <label class="form-check-label" for="trainerOnlyUpcoming">
+                                        Vis kun kommende hold
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                @if (_isLoading)
+                {
+                    <div class="d-flex align-items-center gap-2 text-muted my-4">
+                        <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+                        <span>Henter holdplan og deltagerdata...</span>
+                    </div>
+                }
+                else
+                {
+                    var filteredClasses = GetFilteredClasses(currentEmail);
+
+                    <div class="row g-4">
+                        <!-- VENSTRE KOLONNE: HOLDLISTE -->
+                        <div class="col-lg-5">
+                            <div class="card shadow-sm">
+                                <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                                    <h2 class="h5 mb-0">Hold (@filteredClasses.Count)</h2>
+                                    <span class="small text-muted">Klik på et hold</span>
+                                </div>
+
+                                @if (filteredClasses.Count == 0)
+                                {
+                                    <div class="card-body">
+                                        <p class="text-muted mb-0">Ingen hold matcher dit filter.</p>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="list-group list-group-flush">
+                                        @foreach (var item in filteredClasses)
+                                        {
+                                            var availability = _availabilityByClassId.GetValueOrDefault(item.Id);
+                                            var bookedCount = availability?.BookedCount ?? 0;
+                                            var isSelected = _selectedClass?.Id == item.Id;
+                                            var isMine = !string.IsNullOrWhiteSpace(currentEmail) &&
+                                                         string.Equals(item.TrainerName, currentEmail, StringComparison.OrdinalIgnoreCase);
+
+                                            <button type="button"
+                                                    class="list-group-item list-group-item-action py-3 @(isSelected ? "active" : "")"
+                                                    @onclick="() => SelectClassAsync(item)">
+                                                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                                    <div>
+                                                        <span class="fw-semibold">@item.Name</span>
+                                                        <span class="badge @(isSelected ? "bg-light text-dark" : "bg-secondary") ms-2">
+                                                            @item.Center
+                                                        </span>
+                                                        @if (isMine)
+                                                        {
+                                                            <span class="badge @(isSelected ? "bg-light text-dark" : "bg-info text-dark") ms-1">
+                                                                Dit hold
+                                                            </span>
+                                                        }
+                                                    </div>
+                                                    <span class="badge @(isSelected ? "bg-light text-dark" : GetBookedBadgeClass(bookedCount, item.Capacity))">
+                                                        @bookedCount / @item.Capacity tilmeldte
+                                                    </span>
+                                                </div>
+
+                                                <div class="small @(isSelected ? "text-white-50" : "text-muted")">
+                                                    @item.TimeSlot.Start.ToLocalTime().ToString("ddd dd. MMM kl. HH:mm")
+                                                    - @item.TimeSlot.End.ToLocalTime().ToString("HH:mm")
+                                                    @if (!string.IsNullOrWhiteSpace(item.Room))
+                                                    {
+                                                        <span> · @item.Room</span>
+                                                    }
+                                                </div>
+
+                                                @if (!string.IsNullOrWhiteSpace(item.TrainerName))
+                                                {
+                                                    <div class="small @(isSelected ? "text-white-50" : "text-muted")">
+                                                        Træner: @item.TrainerName
+                                                    </div>
+                                                }
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <!-- HØJRE KOLONNE: DELTAGERLISTE FOR VALGT HOLD -->
+                        <div class="col-lg-7">
+                            <div class="card shadow-sm">
+                                <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                    <div>
+                                        <h2 class="h5 mb-0">
+                                            @(_selectedClass is null ? "Deltagerliste" : $"Deltagerliste – {_selectedClass.Name}")
+                                        </h2>
+                                        @if (_selectedClass is not null)
+                                        {
+                                            <span class="small text-muted">
+                                                @_selectedClass.Center
+                                                @if (!string.IsNullOrWhiteSpace(_selectedClass.Room))
+                                                {
+                                                    <span> · @_selectedClass.Room</span>
+                                                }
+                                                · @_selectedClass.TimeSlot.Start.ToLocalTime().ToString("dd-MM-yyyy HH:mm")
+                                            </span>
+                                        }
+                                    </div>
+
+                                    @if (_selectedClass is not null)
+                                    {
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="form-check form-check-inline mb-0 small">
+                                                <input id="showCancelledBookings"
+                                                       class="form-check-input"
+                                                       type="checkbox"
+                                                       checked="@_includeCancelled"
+                                                       @onchange="OnIncludeCancelledChanged" />
+                                                <label class="form-check-label" for="showCancelledBookings">
+                                                    Vis afmeldte
+                                                </label>
+                                            </div>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-secondary"
+                                                    disabled="@_isLoadingRoster"
+                                                    @onclick="() => LoadRosterAsync(_selectedClass)">
+                                                Opdatér
+                                            </button>
+                                        </div>
+                                    }
+                                </div>
+
+                                <div class="card-body">
+                                    @if (_selectedClass is null)
+                                    {
+                                        <p class="text-muted mb-0">
+                                            Vælg et hold i oversigten til venstre for at se deltagerlisten.
+                                        </p>
+                                    }
+                                    else if (_isLoadingRoster)
+                                    {
+                                        <div class="d-flex align-items-center gap-2 text-muted my-3">
+                                            <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+                                            <span>Henter deltagerliste...</span>
+                                        </div>
+                                    }
+                                    else if (!string.IsNullOrWhiteSpace(_rosterError))
+                                    {
+                                        <div class="alert alert-danger mb-0">@_rosterError</div>
+                                    }
+                                    else
+                                    {
+                                        var activeCount = _roster.Count(b => b.Status == BookingStatus.Active);
+
+                                        <div class="d-flex flex-wrap gap-3 mb-3 small">
+                                            <span class="badge bg-primary fs-6">
+                                                Aktive deltagere: @activeCount / @_selectedClass.Capacity
+                                            </span>
+                                            @if (!string.IsNullOrWhiteSpace(_selectedClass.TrainerName))
+                                            {
+                                                <span class="align-self-center text-muted">
+                                                    Træner: <strong>@_selectedClass.TrainerName</strong>
+                                                </span>
+                                            }
+                                        </div>
+
+                                        @if (_roster.Count == 0)
+                                        {
+                                            <div class="alert alert-light border mb-0">
+                                                Der er endnu ingen tilmeldte deltagere på dette hold.
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <div class="table-responsive">
+                                                <table class="table table-hover align-middle mb-0">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>#</th>
+                                                            <th>Deltager</th>
+                                                            <th>Kontakt</th>
+                                                            <th>Medlemskab</th>
+                                                            <th>Tilmeldt</th>
+                                                            <th>Status</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        @{
+                                                            var index = 0;
+                                                        }
+                                                        @foreach (var booking in _roster)
+                                                        {
+                                                            index++;
+                                                            var member = _membersById.GetValueOrDefault(booking.MemberId);
+
+                                                            <tr>
+                                                                <td class="text-muted">@index</td>
+                                                                <td>
+                                                                    @if (member is not null)
+                                                                    {
+                                                                        <div class="fw-semibold">@member.FullName</div>
+                                                                        @if (!string.IsNullOrWhiteSpace(member.HomeCenter))
+                                                                        {
+                                                                            <div class="small text-muted">Center: @member.HomeCenter</div>
+                                                                        }
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <span class="text-muted">Medlem (<code>@booking.MemberId</code>)</span>
+                                                                    }
+                                                                </td>
+                                                                <td class="small">
+                                                                    @if (member is not null)
+                                                                    {
+                                                                        <div>@member.Email</div>
+                                                                        @if (!string.IsNullOrWhiteSpace(member.Phone))
+                                                                        {
+                                                                            <div class="text-muted">Tlf: @member.Phone</div>
+                                                                        }
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <span class="text-muted">-</span>
+                                                                    }
+                                                                </td>
+                                                                <td>
+                                                                    @if (member is not null)
+                                                                    {
+                                                                        <span class="badge @(member.Membership.IsActive ? "bg-success" : "bg-warning text-dark")">
+                                                                            @member.Membership.Status
+                                                                        </span>
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <span class="text-muted small">Ukendt</span>
+                                                                    }
+                                                                </td>
+                                                                <td class="small text-muted">
+                                                                    @booking.CreatedAt.ToLocalTime().ToString("dd-MM-yyyy HH:mm")
+                                                                </td>
+                                                                <td>
+                                                                    @if (booking.Status == BookingStatus.Active)
+                                                                    {
+                                                                        <span class="badge bg-success">Tilmeldt</span>
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <span class="badge bg-secondary">Afmeldt</span>
+                                                                    }
+                                                                </td>
+                                                            </tr>
+                                                        }
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+        </Authorized>
+    </AuthorizeView>
+</div>
+
+@code {
+    private static readonly string[] Centers =
+    [
+        "Aarhus C",
+        "Viby J",
+        "Aalborg",
+        "Odense",
+        "København K",
+        "Silkeborg"
+    ];
+
+    [SupplyParameterFromQuery(Name = "classId")]
+    public string? QueryClassId { get; set; }
+
+    private List<FitnessClass> _classes = [];
+    private List<User> _trainers = [];
+    private Dictionary<string, Availability> _availabilityByClassId = [];
+    private Dictionary<string, Member> _membersById = [];
+    private List<Booking> _roster = [];
+    private FitnessClass? _selectedClass;
+
+    private CreateClassFormModel _createClassForm = new();
+    private bool _showCreateForm;
+    private bool _isCreatingClass;
+
+    private string _selectedCenter = string.Empty;
+    private string _trainerFilter = string.Empty;
+    private bool _onlyMyClasses;
+    private bool _onlyUpcoming = true;
+    private bool _includeCancelled;
+
+    private bool _isLoading;
+    private bool _isLoadingRoster;
+    private string? _loadError;
+    private string? _rosterError;
+    private string? _feedbackMessage;
+    private bool _feedbackIsError;
+
+    private IReadOnlyList<string> AvailableCenters =>
+        _classes.Select(c => c.Center)
+            .Concat(Centers)
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(c => c)
+            .ToList();
+
+    private IReadOnlyList<FitnessClass> GetFilteredClasses(string? currentEmail) =>
+        _classes
+            .Where(c => string.IsNullOrWhiteSpace(_selectedCenter)
+                        || string.Equals(c.Center, _selectedCenter, StringComparison.OrdinalIgnoreCase))
+            .Where(c => !_onlyMyClasses
+                        || (!string.IsNullOrWhiteSpace(currentEmail)
+                            && string.Equals(c.TrainerName, currentEmail, StringComparison.OrdinalIgnoreCase)))
+            .Where(c => _onlyMyClasses
+                        || string.IsNullOrWhiteSpace(_trainerFilter)
+                        || (!string.IsNullOrWhiteSpace(c.TrainerName)
+                            && c.TrainerName.Contains(_trainerFilter.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .Where(c => !_onlyUpcoming || !c.HasStarted)
+            .OrderBy(c => c.TimeSlot.Start)
+            .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (authState.User.Identity?.IsAuthenticated == true && IsTrainerOrAdmin(authState.User))
+        {
+            await LoadAllDataAsync();
+        }
+    }
+
+    private static bool IsAdmin(ClaimsPrincipal user) =>
+        user.IsInRole("Admin") ||
+        user.HasClaim(c => (c.Type == "role" || c.Type == ClaimTypes.Role) && c.Value == "Admin");
+
+    private static bool IsTrainerOrAdmin(ClaimsPrincipal user) =>
+        user.IsInRole("Trainer") ||
+        user.IsInRole("Admin") ||
+        user.HasClaim(c => (c.Type == "role" || c.Type == ClaimTypes.Role)
+                           && (c.Value == "Trainer" || c.Value == "Admin"));
+
+    private string GetCurrentUserEmail(ClaimsPrincipal user) =>
+        AuthStateProvider.CurrentUser?.Email
+        ?? user.FindFirst("email")?.Value
+        ?? user.FindFirst(ClaimTypes.Email)?.Value
+        ?? user.Identity?.Name
+        ?? string.Empty;
+
+    private void ToggleCreateForm()
+    {
+        _showCreateForm = !_showCreateForm;
+        if (_showCreateForm)
+        {
+            _createClassForm = new CreateClassFormModel();
+        }
+    }
+
+    private async Task LoadAllDataAsync()
+    {
+        _isLoading = true;
+        _loadError = null;
+
+        try
+        {
+            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+            var currentEmail = GetCurrentUserEmail(authState.User);
+            var isAdmin = IsAdmin(authState.User);
+
+            DateTimeOffset? from = _onlyUpcoming ? null : DateTimeOffset.UtcNow.AddDays(-30);
+            var classesTask = ClassClient.GetClassesAsync(from: from);
+            var membersTask = MemberClient.GetMembersAsync();
+
+            if (isAdmin)
+            {
+                var usersTask = AuthClient.GetUsersAsync();
+                await Task.WhenAll(classesTask, membersTask, usersTask);
+                _trainers = usersTask.Result
+                    .Where(u => u.Role == Role.Trainer)
+                    .OrderBy(u => u.Email)
+                    .ToList();
+            }
+            else
+            {
+                await Task.WhenAll(classesTask, membersTask);
+            }
+
+            _classes = classesTask.Result.ToList();
+            _membersById = membersTask.Result.ToDictionary(m => m.Id, m => m);
+
+            var availabilityTasks = _classes.Select(async c =>
+            {
+                try
+                {
+                    var availability = await BookingClient.GetAvailabilityAsync(c.Id);
+                    return (c.Id, Availability: (Availability?)availability);
+                }
+                catch
+                {
+                    return (c.Id, Availability: (Availability?)null);
+                }
+            });
+
+            var availabilityResults = await Task.WhenAll(availabilityTasks);
+            _availabilityByClassId = availabilityResults
+                .Where(x => x.Availability is not null)
+                .ToDictionary(x => x.Id, x => x.Availability!);
+
+            var filtered = GetFilteredClasses(currentEmail);
+            var targetClassId = _selectedClass?.Id ?? QueryClassId;
+            var initialClass = !string.IsNullOrWhiteSpace(targetClassId)
+                ? _classes.FirstOrDefault(c => c.Id == targetClassId)
+                : filtered.FirstOrDefault();
+
+            if (initialClass is not null)
+            {
+                await SelectClassAsync(initialClass);
+            }
+            else
+            {
+                _selectedClass = null;
+                _roster = [];
+            }
+        }
+        catch (ApiException ex)
+        {
+            _loadError = $"Kunne ikke indlæse træneroversigten: {ex.Message}";
+        }
+        catch (HttpRequestException)
+        {
+            _loadError = "Kunne ikke oprette forbindelse til backend-services.";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task CreateClassAsync(ClaimsPrincipal user)
+    {
+        _feedbackMessage = null;
+
+        if (string.IsNullOrWhiteSpace(_createClassForm.Name) || string.IsNullOrWhiteSpace(_createClassForm.Center))
+        {
+            ShowFeedback("Holdnavn og center skal udfyldes.", isError: true);
+            return;
+        }
+
+        if (_createClassForm.EndLocal <= _createClassForm.StartLocal)
+        {
+            ShowFeedback("Sluttidspunkt skal ligge efter starttidspunkt.", isError: true);
+            return;
+        }
+
+        var isAdmin = IsAdmin(user);
+        var currentEmail = GetCurrentUserEmail(user);
+        var assignedTrainer = isAdmin
+            ? (string.IsNullOrWhiteSpace(_createClassForm.TrainerName) ? null : _createClassForm.TrainerName.Trim())
+            : currentEmail;
+
+        if (!isAdmin && string.IsNullOrWhiteSpace(assignedTrainer))
+        {
+            ShowFeedback("Kunne ikke aflæse din trænerprofil. Prøv at logge ind igen.", isError: true);
+            return;
+        }
+
+        _isCreatingClass = true;
+        try
+        {
+            var startOffset = new DateTimeOffset(DateTime.SpecifyKind(_createClassForm.StartLocal, DateTimeKind.Local));
+            var endOffset = new DateTimeOffset(DateTime.SpecifyKind(_createClassForm.EndLocal, DateTimeKind.Local));
+
+            var created = await ClassClient.CreateClassAsync(new CreateClassRequest(
+                _createClassForm.Name.Trim(),
+                string.IsNullOrWhiteSpace(_createClassForm.Description) ? null : _createClassForm.Description.Trim(),
+                _createClassForm.Center,
+                string.IsNullOrWhiteSpace(_createClassForm.Room) ? null : _createClassForm.Room.Trim(),
+                assignedTrainer,
+                new TimeSlot(startOffset, endOffset),
+                _createClassForm.Capacity));
+
+            _classes.Add(created);
+            _availabilityByClassId[created.Id] = new Availability(created.Id, created.Capacity, 0, created.Capacity);
+            _createClassForm = new CreateClassFormModel();
+            _showCreateForm = false;
+
+            await SelectClassAsync(created);
+
+            ShowFeedback(
+                string.IsNullOrWhiteSpace(assignedTrainer)
+                    ? $"Holdet '{created.Name}' ({created.Center}) er oprettet."
+                    : $"Holdet '{created.Name}' ({created.Center}) er oprettet med {assignedTrainer} som træner.",
+                isError: false);
+        }
+        catch (ApiException ex)
+        {
+            ShowFeedback($"Kunne ikke oprette hold: {ex.Message}", isError: true);
+        }
+        catch (HttpRequestException)
+        {
+            ShowFeedback("Netværksfejl ved oprettelse af hold i ClassService.", isError: true);
+        }
+        finally
+        {
+            _isCreatingClass = false;
+        }
+    }
+
+    private async Task SelectClassAsync(FitnessClass fitnessClass)
+    {
+        _selectedClass = fitnessClass;
+        await LoadRosterAsync(fitnessClass);
+    }
+
+    private async Task LoadRosterAsync(FitnessClass fitnessClass)
+    {
+        _isLoadingRoster = true;
+        _rosterError = null;
+
+        try
+        {
+            BookingStatus? statusFilter = _includeCancelled ? null : BookingStatus.Active;
+            var bookings = await BookingClient.GetBookingsForClassAsync(fitnessClass.Id, statusFilter);
+            _roster = bookings
+                .OrderBy(b => b.Status)
+                .ThenBy(b => b.CreatedAt)
+                .ToList();
+
+            try
+            {
+                var updatedAvailability = await BookingClient.GetAvailabilityAsync(fitnessClass.Id);
+                _availabilityByClassId[fitnessClass.Id] = updatedAvailability;
+            }
+            catch
+            {
+                // Ignorér fejl ved opdatering af pladsantal
+            }
+        }
+        catch (ApiException ex)
+        {
+            _rosterError = $"Kunne ikke hente deltagerliste: {ex.Message}";
+        }
+        catch (HttpRequestException)
+        {
+            _rosterError = "Netværksfejl ved hentning af deltagerliste fra BookingService.";
+        }
+        finally
+        {
+            _isLoadingRoster = false;
+        }
+    }
+
+    private async Task OnOnlyUpcomingChanged(ChangeEventArgs e)
+    {
+        _onlyUpcoming = e.Value is bool b && b;
+        await LoadAllDataAsync();
+    }
+
+    private async Task OnIncludeCancelledChanged(ChangeEventArgs e)
+    {
+        _includeCancelled = e.Value is bool b && b;
+        if (_selectedClass is not null)
+        {
+            await LoadRosterAsync(_selectedClass);
+        }
+    }
+
+    private void ShowFeedback(string message, bool isError)
+    {
+        _feedbackMessage = message;
+        _feedbackIsError = isError;
+    }
+
+    private static string GetBookedBadgeClass(int bookedCount, int capacity)
+    {
+        if (bookedCount <= 0) return "bg-light text-dark border";
+        if (bookedCount >= capacity) return "bg-danger";
+        return "bg-success";
+    }
+
+    private sealed class CreateClassFormModel
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Description { get; set; } = string.Empty;
+        public string Center { get; set; } = "Aarhus C";
+        public string Room { get; set; } = string.Empty;
+        public string TrainerName { get; set; } = string.Empty;
+        public int Capacity { get; set; } = 15;
+        public DateTime StartLocal { get; set; } = DateTime.Now.Date.AddDays(1).AddHours(10);
+        public DateTime EndLocal { get; set; } = DateTime.Now.Date.AddDays(1).AddHours(11);
+    }
+}
